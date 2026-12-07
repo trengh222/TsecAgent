@@ -12,7 +12,6 @@ from deepagent.mcp.executors import (
     PythonExecutor,
     TerminalExecutor,
     BrowserExecutor,
-    ProxyExecutor,
     KnowledgeExecutor,
 )
 from deepagent.mcp.executors.meta_executor import MetaToolExecutor
@@ -42,7 +41,6 @@ class MCPToolServer:
         self.python_executor = PythonExecutor(config.get("python", {}))
         self.terminal_executor = TerminalExecutor(config.get("terminal", {}))
         self.browser_executor = BrowserExecutor(config.get("browser", {}))
-        self.proxy_executor = ProxyExecutor(config.get("proxy", {}))
         self.knowledge_executor = KnowledgeExecutor(config.get("knowledge", {}))
 
         # 初始化辅助组件
@@ -140,47 +138,145 @@ class MCPToolServer:
                         }
                     }
                 ),
-                # 代理流量工具
+                # HTTP 请求工具（SDK 后端：会话/cookie/证据落盘/可选代理）
                 types.Tool(
-                    name="proxy_list_traffic",
-                    description="List HTTP traffic captured by proxy (summary format)",
+                    name="http_request",
+                    description=(
+                        "Send one HTTP request through the built-in SDK. Returns status/len/headers/"
+                        "text plus evidence id and raw_ref (原文落盘，可回读). Use this instead of "
+                        "hand-writing httpx code for normal probing. Sensitive params are kept verbatim."
+                    ),
                     inputSchema={
                         "type": "object",
                         "properties": {
-                            "limit":       {"type": "integer", "description": "Maximum entries to return", "default": 50},
-                            "filter_host": {"type": "string",  "description": "Filter by host substring, e.g. 'example.com'"}
-                        }
-                    }
-                ),
-                types.Tool(
-                    name="proxy_get_flow",
-                    description="Get full request/response details of a specific captured flow",
-                    inputSchema={
-                        "type": "object",
-                        "properties": {
-                            "flow_id": {"type": "string", "description": "Flow ID from proxy_list_traffic results"}
+                            "method":  {"type": "string", "description": "GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS"},
+                            "url":     {"type": "string", "description": "Absolute URL"},
+                            "params":  {"type": "object", "description": "Query parameters (string values)"},
+                            "headers": {"type": "object", "description": "Extra request headers"},
+                            "data":    {"type": "object", "description": "Form body (x-www-form-urlencoded)"},
+                            "json":    {"type": "object", "description": "JSON body"},
+                            "body":    {"type": "string", "description": "Raw body string (overrides data/json)"},
+                            "session": {"type": "string", "description": "Named session to share cookies across calls"},
+                            "follow":  {"type": "boolean", "description": "Follow redirects", "default": False},
+                            "timeout": {"type": "number", "description": "Timeout seconds", "default": 10},
+                            "label":   {"type": "string", "description": "Short label for this request (appears in evidence)"}
                         },
-                        "required": ["flow_id"]
+                        "required": ["method", "url"]
                     }
                 ),
                 types.Tool(
-                    name="proxy_clear_traffic",
-                    description="Clear all captured HTTP flows from the proxy",
-                    inputSchema={
-                        "type": "object",
-                        "properties": {}
-                    }
-                ),
-                types.Tool(
-                    name="proxy_replay_flow",
-                    description="Replay a captured HTTP request (useful for payload testing and vulnerability verification)",
+                    name="http_fuzz",
+                    description=(
+                        "Fuzz one parameter with a payload list against a baseline and judge anomalies "
+                        "(oracle: diff/error/time/any). Returns hits with evidence ids, so a finding can "
+                        "引用真实响应原文而不是复述。"
+                    ),
                     inputSchema={
                         "type": "object",
                         "properties": {
-                            "flow_id": {"type": "string", "description": "Flow ID to replay"}
+                            "url":        {"type": "string", "description": "Absolute URL"},
+                            "param":      {"type": "string", "description": "Parameter name to fuzz"},
+                            "payloads":   {"type": "array", "items": {"type": "string"}, "description": "Payload list (max 30)"},
+                            "method":     {"type": "string", "default": "GET"},
+                            "body_type":  {"type": "string", "description": "params|data", "default": "params"},
+                            "oracle":     {"type": "string", "description": "diff|error|time|any", "default": "any"},
+                            "baseline":   {"type": "string", "description": "Baseline value", "default": "tsecagent_baseline"},
+                            "session":    {"type": "string", "description": "Named session"},
+                            "extra":      {"type": "object", "description": "Other fixed parameters"},
+                            "delay":      {"type": "number", "description": "Delay between requests (s)", "default": 0}
                         },
-                        "required": ["flow_id"]
+                        "required": ["url", "param", "payloads"]
                     }
+                ),
+                types.Tool(
+                    name="http_history",
+                    description=(
+                        "只读查询 Caido 历史流量（本地工程库，不需要 token/GraphQL）。"
+                        "返回最近请求的 id/时间/方法/url/状态码/长度，可按 host/method/status/path 过滤；"
+                        "拿到 id 后用 http_history_detail 取原始报文。"
+                    ),
+                    inputSchema={
+                        "type": "object",
+                        "properties": {
+                            "limit":         {"type": "integer", "default": 20, "description": "返回条数，最大 200"},
+                            "host":          {"type": "string", "description": "主机名包含匹配"},
+                            "method":        {"type": "string", "description": "GET/POST/..."},
+                            "status":        {"type": "integer", "description": "响应状态码"},
+                            "path_contains": {"type": "string", "description": "路径包含匹配"},
+                            "since_minutes": {"type": "integer", "description": "只看最近 N 分钟"},
+                        },
+                    },
+                ),
+                types.Tool(
+                    name="http_history_detail",
+                    description=(
+                        "按 id 取 Caido 历史请求的原始请求/响应报文（含请求头、Cookie、响应头与正文前 20000 字符），"
+                        "用于把真实交互作为证据引用。"
+                    ),
+                    inputSchema={
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "integer", "description": "http_history 返回的 id"},
+                            "include_body": {"type": "boolean", "default": True},
+                        },
+                        "required": ["id"],
+                    },
+                ),
+                types.Tool(
+                    name="http_surface",
+                    description=(
+                        "结构化测绘任意 URL：首页指纹（title/generator/Server/Cookie）、同源入口、"
+                        "表单与参数、m= 动作路由（actions：url/m/f/params）、m= 模块、以及软 404 判定"
+                        "（任意路径都回首页时 200 不等于存在）。depth=1 会再抓少量同源入口补全表单与动作。"
+                        "传 session=登录时用的同名会话可测绘认证后的后台/会员页面（Cookie 自动复用）。"
+                    ),
+                    inputSchema={
+                        "type": "object",
+                        "properties": {
+                            "url":       {"type": "string", "description": "Absolute URL"},
+                            "depth":     {"type": "integer", "default": 1, "description": "0=只看首页，1=再抓同源入口"},
+                            "max_pages": {"type": "integer", "default": 6, "description": "depth=1 时最多抓几个入口"},
+                            "session":   {"type": "string", "description": "Named session（复用登录 Cookie）"},
+                            "headers":   {"type": "object", "description": "Extra request headers"},
+                        },
+                        "required": ["url"],
+                    },
+                ),
+                types.Tool(
+                    name="filter_profile",
+                    description=(
+                        "过滤器/WAF 指纹：对同一参数依次灌入多组语法族（引号、布尔、注释、编码、模板），"
+                        "输出 被拦/放行/变化 矩阵与基线，用于判断\"什么被拦、什么放行\"，再设计绕过。"
+                    ),
+                    inputSchema={
+                        "type": "object",
+                        "properties": {
+                            "url":       {"type": "string", "description": "Absolute URL"},
+                            "param":     {"type": "string", "description": "Parameter name"},
+                            "method":    {"type": "string", "default": "GET"},
+                            "body_type": {"type": "string", "default": "params", "description": "params|data"},
+                            "payloads":  {"type": "array", "items": {"type": "string"}, "description": "Custom payload list (max 20)"},
+                            "session":   {"type": "string", "description": "Named session"},
+                            "delay":     {"type": "number", "default": 0.2},
+                        },
+                        "required": ["url", "param"],
+                    },
+                ),
+                types.Tool(
+                    name="known_chain",
+                    description=(
+                        "查询离线已知攻击链情报（不发请求）：给产品或版本，返回链名/前提/入口/sink/需要的证据/置信度。"
+                        "用它把\"版本识别\"接上\"链路假设\"；每条都必须在现场验证，不能当结论。"
+                    ),
+                    inputSchema={
+                        "type": "object",
+                        "properties": {
+                            "product": {"type": "string", "description": "产品名（如 chanzhi / yzmcms / wordpress）"},
+                            "version": {"type": "string", "description": "版本号，可空"},
+                            "limit":   {"type": "integer", "default": 5},
+                        },
+                        "required": ["product"],
+                    },
                 ),
                 # 知识库工具
                 types.Tool(
@@ -261,10 +357,13 @@ class MCPToolServer:
                 "browser_execute_js": self._browser_execute_js,
                 "browser_get_content": self._browser_get_content,
                 "browser_screenshot": self._browser_screenshot,
-                "proxy_list_traffic":  self._proxy_list_traffic,
-                "proxy_get_flow":       self._proxy_get_flow,
-                "proxy_clear_traffic":  self._proxy_clear_traffic,
-                "proxy_replay_flow":    self._proxy_replay_flow,
+                "http_request": self._http_request,
+                "http_fuzz": self._http_fuzz,
+                "http_history": self._http_history,
+                "http_history_detail": self._http_history_detail,
+                "http_surface": self._http_surface,
+                "filter_profile": self._filter_profile,
+                "known_chain": self._known_chain,
                 "knowledge_search": self._knowledge_search,
                 "knowledge_get_detail": self._knowledge_get_detail,
                 "knowledge_save": self._knowledge_save,
@@ -326,21 +425,93 @@ class MCPToolServer:
         """截图当前页面"""
         return await self.browser_executor.screenshot(full_page, session_id)
 
-    async def _proxy_list_traffic(self, limit: int = 50, filter_host: str = None) -> dict:
-        """列出代理流量"""
-        return await self.proxy_executor.list_traffic(limit, filter_host)
+    async def _http_request(self, method: str, url: str, params: dict = None,
+                            headers: dict = None, data: dict = None, json: dict = None,
+                            body: str = None, session: str = None, follow: bool = None,
+                            timeout: float = None, label: str = "") -> dict:
+        """http_request 工具：走 SDK，证据自动落盘。"""
+        import asyncio
+        from functools import partial
 
-    async def _proxy_get_flow(self, flow_id: str) -> dict:
-        """获取单条 flow 完整详情"""
-        return await self.proxy_executor.get_flow(flow_id)
+        client = self.python_executor.http
+        fn = partial(
+            client.request, method, url,
+            params=params, headers=headers, data=data, json_body=json,
+            content=body, session=session, follow=follow, timeout=timeout, label=label,
+        )
+        return await asyncio.get_running_loop().run_in_executor(None, fn)
 
-    async def _proxy_clear_traffic(self) -> dict:
-        """清空所有已捕获的流量"""
-        return await self.proxy_executor.clear_traffic()
+    async def _http_fuzz(self, url: str, param: str, payloads: list,
+                         method: str = "GET", body_type: str = "params",
+                         oracle: str = "any", baseline: str = "tsecagent_baseline",
+                         session: str = None, extra: dict = None, delay: float = 0) -> dict:
+        """http_fuzz 工具：批量投 payload + oracle 判定。"""
+        import asyncio
+        from functools import partial
 
-    async def _proxy_replay_flow(self, flow_id: str) -> dict:
-        """重放指定请求"""
-        return await self.proxy_executor.replay_flow(flow_id)
+        client = self.python_executor.http
+        fn = partial(
+            client.fuzz, url, param, payloads,
+            method=method, body_type=body_type, oracle=oracle, baseline=baseline,
+            session=session, extra_params=extra, delay=delay,
+        )
+        return await asyncio.get_running_loop().run_in_executor(None, fn)
+
+    async def _http_history(self, limit: int = 20, host: str = "",
+                            method: str = "", status: int = None,
+                            path_contains: str = "", since_minutes: int = None) -> dict:
+        """http_history 工具：只读列 Caido 历史流量。"""
+        import asyncio
+        from functools import partial
+
+        fn = partial(
+            self.python_executor.caido.recent,
+            limit=limit, host=host, method=method, status=status,
+            path_contains=path_contains, since_minutes=since_minutes,
+        )
+        rows = await asyncio.get_running_loop().run_in_executor(None, fn)
+        return {"count": len(rows), "requests": rows}
+
+    async def _http_history_detail(self, id: int, include_body: bool = True) -> dict:
+        """http_history_detail 工具：取原始请求/响应报文。"""
+        import asyncio
+        from functools import partial
+
+        fn = partial(self.python_executor.caido.get, id, include_body=include_body)
+        return await asyncio.get_running_loop().run_in_executor(None, fn)
+
+    async def _http_surface(self, url: str, depth: int = 1, max_pages: int = 6,
+                            session: str = None, headers: dict = None) -> dict:
+        """http_surface 工具：结构化测绘（入口/表单/动作/参数/软404）。"""
+        import asyncio
+        from functools import partial
+
+        fn = partial(self.python_executor.http.surface, url, depth=depth,
+                     max_pages=max_pages, session=session, headers=headers)
+        return await asyncio.get_running_loop().run_in_executor(None, fn)
+
+    async def _filter_profile(self, url: str, param: str, method: str = "GET",
+                              body_type: str = "params", payloads: list = None,
+                              session: str = None, delay: float = 0.2) -> dict:
+        """filter_profile 工具：被拦/放行矩阵。"""
+        import asyncio
+        from functools import partial
+
+        fn = partial(
+            self.python_executor.http.filter_profile, url, param, method=method,
+            body_type=body_type, payloads=payloads, session=session, delay=delay,
+        )
+        return await asyncio.get_running_loop().run_in_executor(None, fn)
+
+    async def _known_chain(self, product: str, version: str = "", limit: int = 5) -> dict:
+        """known_chain 工具：离线已知链情报（不发请求）。"""
+        import asyncio
+        from functools import partial
+
+        from ..knowledge.known_chains import lookup
+
+        fn = partial(lookup, product, version=version, limit=limit)
+        return await asyncio.get_running_loop().run_in_executor(None, fn)
 
     async def _knowledge_search(self, query: str, category: str = None, limit: int = 5) -> dict:
         """搜索知识库"""

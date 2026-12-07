@@ -1,10 +1,12 @@
 # src/mcp/meta_executor.py
 import asyncio
 import base64
+import hashlib
+import json
 import os
 import re
 import time
-from typing import Any, Dict, Callable
+from typing import Any, Dict, Callable, Optional
 from tenacity import retry, stop_after_attempt, wait_exponential_jitter, retry_if_exception
 import structlog
 
@@ -15,6 +17,51 @@ _SNAPSHOT_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
     "data", "snapshots",
 )
+
+# 原始输出目录：证据校验必须能回读「未截断原文」。否则 _smart_trim 裁掉的
+# 关键片段会让证伪者以"无法逐字回读"为由把真漏洞判假（实测 4 次 3:0 全灭）。
+_RAW_DIR = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "data", "raw",
+)
+_RAW_MAX_BYTES = 2 * 1024 * 1024
+
+
+def _save_raw_output(tool_name: str, output: Any) -> Optional[str]:
+    """把工具原始输出落盘，返回绝对路径（失败返回 None）。
+
+    单文件上限 2MB；超限截断并标注。base64 图片单独入 snapshots/，不进原文。
+    """
+    try:
+        if isinstance(output, dict):
+            payload = {k: v for k, v in output.items() if k != "image_base64"}
+            text = json.dumps(payload, ensure_ascii=False, default=str, indent=1)
+        else:
+            text = str(output or "")
+        if not text:
+            return None
+        truncated = False
+        if len(text) > _RAW_MAX_BYTES:
+            text = text[:_RAW_MAX_BYTES] + "\n…[原始输出超出 2MB，已截断]"
+            truncated = True
+        out_dir = os.path.join(_RAW_DIR, time.strftime("%Y%m%d"))
+        os.makedirs(out_dir, exist_ok=True)
+        digest = hashlib.sha1(text.encode("utf-8", "replace")).hexdigest()[:8]
+        safe_tool = re.sub(r"[^A-Za-z0-9_.-]", "_", str(tool_name or "tool"))
+        path = os.path.join(
+            out_dir, f"{safe_tool}_{int(time.time() * 1000)}_{digest}.json"
+        )
+        with open(path, "w", encoding="utf-8", errors="replace") as f:
+            f.write(text)
+        logger.info(
+            "raw_output_saved", tool=tool_name, path=path,
+            chars=len(text), truncated=truncated,
+        )
+        return path
+    except Exception as e:
+        logger.warning("raw_output_save_failed", tool=tool_name, error=str(e))
+        return None
+
 
 # 安全测试高价值关键词——出现时优先保留上下文
 _VULN_KEYWORDS = (
@@ -136,8 +183,17 @@ class MetaToolExecutor:
 
         start_time = time.time()
 
-        # 过滤参数：只保留函数签名接受的参数
-        filtered_args = self._filter_arguments(tool_func, arguments)
+        # 归一参数名并校验必填项：缺参直接回错误，不要把空参数丢给工具
+        filtered_args, arg_error = self._normalize_arguments(tool_name, tool_func, arguments)
+        if arg_error:
+            logger.warning("tool_arguments_invalid", tool=tool_name, error=arg_error)
+            return {
+                "success": False,
+                "tool": tool_name,
+                "error": arg_error,
+                "execution_time": time.time() - start_time,
+                "attribution": {"level": "L1", "reason": "参数名不匹配（未执行）"},
+            }
 
         # 创建重试装饰器
         retry_decorator = self._create_retry_decorator()
@@ -151,6 +207,7 @@ class MetaToolExecutor:
 
         try:
             output = await _call_with_retry()
+            raw_ref = _save_raw_output(tool_name, output)
             output = self._sanitize_output(tool_name, output)
             execution_time = time.time() - start_time
 
@@ -164,6 +221,7 @@ class MetaToolExecutor:
                 "success": True,
                 "tool": tool_name,
                 "output": output,
+                "raw_ref": raw_ref,
                 "execution_time": execution_time,
                 "error": None
             }
@@ -243,8 +301,56 @@ class MetaToolExecutor:
 
         return result
 
+    # 模型偶尔会用错的参数名（实测：一轮里 6 个 execute_python 全写成
+    # {"command": ...}，被 _filter_arguments 静默丢掉后执行器报
+    # "execute() missing 1 required positional argument: 'code'"，整轮白跑）。
+    # 这里做别名归一 + 缺参显式报错，让模型下一轮能自我修正。
+    _ARG_ALIASES = {
+        "execute_python": {"command": "code", "python": "code", "script": "code",
+                           "source": "code", "snippet": "code"},
+        "execute_shell": {"cmd": "command", "shell": "command",
+                          "script": "command", "code": "command"},
+        "browser_execute_js": {"script": "code", "javascript": "code",
+                               "js": "code"},
+        "browser_navigate": {"link": "url", "target": "url", "uri": "url"},
+        "knowledge_search": {"q": "query", "keyword": "query", "keywords": "query"},
+    }
+
+    def _normalize_arguments(self, tool_name: str, tool_func, arguments: dict) -> tuple:
+        """归一参数名并校验必填项。
+
+        返回 ``(args, error)``：args 为可直接调用的 dict；error 非空时表示
+        必填参数缺失，调用方应直接返回错误而不是调用工具。
+        """
+        import inspect
+        sig = inspect.signature(tool_func)
+        params = {
+            name: p for name, p in sig.parameters.items()
+            if name not in ("self", "cls")
+        }
+        raw = dict(arguments or {})
+        aliases = self._ARG_ALIASES.get(tool_name, {})
+        for alias, canonical in aliases.items():
+            if alias in raw and canonical not in raw:
+                raw[canonical] = raw[alias]
+        args = {k: v for k, v in raw.items() if k in params}
+
+        missing = [
+            name for name, p in params.items()
+            if p.default is inspect.Parameter.empty
+            and p.kind in (inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                           inspect.Parameter.KEYWORD_ONLY)
+            and name not in args
+        ]
+        if missing:
+            return {}, (
+                f"参数错误：{tool_name} 缺少必填参数 `{'`、`'.join(missing)}`；"
+                f"实际收到 {sorted(raw) or '空'}。请按工具 schema 的参数名重写本条任务。"
+            )
+        return args, None
+
     def _filter_arguments(self, tool_func, arguments: dict) -> dict:
-        """只保留函数签名接受的参数，忽略多余参数（防止 LLM 传错参数导致崩溃）。"""
+        """只保留函数签名接受的参数（旧接口，保留给外部调用）。"""
         import inspect
         sig = inspect.signature(tool_func)
         params = set(sig.parameters.keys())
@@ -257,10 +363,14 @@ class MetaToolExecutor:
         """创建重试装饰器"""
 
         def is_retryable(exception: Exception) -> bool:
-            """判断是否可重试"""
+            """判断是否可重试。
+
+            只重试「连接没建立起来」类错误。超时不在其中：一次 300s 的超时
+            若再重试两轮就是 900s，而命令的副作用（打点、写文件、发起攻击）
+            也跟着重复三遍，比直接失败危险得多。
+            """
             retryable_types = (
                 ConnectionError,
-                TimeoutError,
                 ConnectionRefusedError,
                 ConnectionResetError,
             )

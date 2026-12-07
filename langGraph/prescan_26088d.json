@@ -1,0 +1,24 @@
+{
+ "url": "http://node4.anna.nssnode.cn:26088/",
+ "elapsed": 119.8678069114685,
+ "seeds": [
+  {
+   "kind": "port",
+   "desc": "22/tcp ssh OpenSSH 8.2p1 Ubuntu 4ubuntu0.2 (Ubuntu Linux; protocol 2.0)",
+   "evidence": "node4.anna.nssnode.cn:22",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "爬取端点: http://node4.anna.nssnode.cn:26088/",
+   "evidence": "http://node4.anna.nssnode.cn:26088/",
+   "covered": false
+  },
+  {
+   "kind": "subdomain",
+   "desc": "子域存活: nssnode.cn (\u001b[35mA\u001b[0m)",
+   "evidence": "nssnode.cn \u001b[35mA\u001b[0m \u001b[32m219.155.150.177\u001b[0m",
+   "covered": false
+  }
+ ]
+}

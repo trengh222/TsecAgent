@@ -1,0 +1,690 @@
+ 1984|    async def _planner_node(self, state: DeepAgentState) -> DeepAgentState:
+ 1985|        """规划节点 - 让 LLM 生成任务列表"""
+ 1986|        state = _normalize_state(state)
+ 1987|        logger.info("planner_start", round=state.execution_round + 1)
+ 1989|        # ── 确定性测绘清单（prescan 产出，思考前的事实）──────────────
+ 1990|        for _sd in (state.planner.scan_seeds or []):
+ 1991|            if isinstance(_sd, dict) and _sd.get("kind") == "inventory":
+ 1992|                state.planner.surface_inventory = str(_sd.get("desc") or "")[:4000]
+ 1993|                break
+ 1995|        # ── 攻击面事实层（附录 C.2）：预扫种子 + http_surface 归一，每轮刷新。
+ 1996|        #    这里只记事实（路由/方法/状态/存在性/表单/参数/指纹），
+ 1997|        #    场景标签与利用链由 LLM 在 scenarios/chain_updates 里给出。
+ 1998|        state.planner.surface = _surface_merge_results(
+ 1999|            state.planner.surface or {},
+ 2000|            state.planner.scan_seeds or [],
+ 2001|            state.current_results or [],
+ 2002|            _goal_target_url(state.current_goal or ""),
+ 2003|        )
+ 2004|        surface_facts_hint = surface_facts.render_prompt(state.planner.surface, max_chars=2800)
+ 2005|        _surf_stats = surface_facts.stats(state.planner.surface)
+ 2006|        logger.info("planner_surface_facts", round=state.execution_round,
+ 2007|                    routes=_surf_stats.get("routes", 0),
+ 2008|                    real=_surf_stats.get("real", 0),
+ 2009|                    soft=_surf_stats.get("soft", 0),
+ 2010|                    forms=_surf_stats.get("forms", 0))
+ 2012|        # ── 第一轮目标分析：根据 URL 特征筛选适用的 OWASP 方向 ──────────
+ 2013|        if state.execution_round == 0 and not state.planner.applicable_directions:
+ 2014|            await self._analyze_target_directions(state)
+ 2016|        summary = self._build_planner_summary(state)
+ 2018|        # 首轮 current_vuln_focus 还是空的（方向要等 Planner 输出才定），
+ 2019|        # 退到目标分析给出的第一个适用方向：否则首轮知识检索与手册注入
+ 2020|        # 全部落在空方向上，模型只能自己编 payload。
+ 2021|        _hint_focus = state.planner.current_vuln_focus or ""
+ 2022|        if not _hint_focus and state.planner.applicable_directions:
+ 2023|            _hint_focus = str(state.planner.applicable_directions[0])
+ 2025|        # ── 知识库 payload 检索（优先用于避免错误 payload）──────────────
+ 2026|        kb_payloads = self._fetch_knowledge_payloads(_hint_focus)
+ 2027|        kb_hint = (
+ 2028|            f"\n知识库推荐 payload（请优先参考，勿自造错误语法）:\n{kb_payloads}\n"
+ 2029|            if kb_payloads else ""
+ 2030|        )
+ 2032|        # ── skill 手册确定性注入：按方向/任务关键词服务端读取对应手册的
+ 2033|        #    payload/绕过片段直接喂给 Planner（不再依赖 LLM 自觉 cat，
+ 2034|        #    解决"知识库未生效"：payload 永远在提示词里）──────────────────
+ 2035|        _last_desc = " ".join(
+ 2036|            str((r.get("task") or {}).get("description", ""))[:200]
+ 2037|            for r in (state.current_results or [])[:8]
+ 2038|            if isinstance(r, dict)
+ 2039|        )
+ 2040|        _last_desc += " " + " ".join(
+ 2041|            str((t or {}).get("description", ""))[:200]
+ 2042|            for t in (state.current_tasks or [])[:8]
+ 2043|            if isinstance(t, dict)
+ 2044|        )
+ 2045|        self._last_skill_blocks = []
+ 2046|        skill_hint = self._fetch_skill_payloads(
+ 2047|            _hint_focus,
+ 2048|            _last_desc,
+ 2049|            int(getattr(state, "execution_round", 0) or 0),
+ 2050|        )
+ 2052|        # ── CTF Web 进阶手册（按任务关键词注入，突破基础 payload 被过滤）──
+ 2053|        ctf_hint = self._fetch_ctf_payloads(
+ 2054|            state.planner.current_vuln_focus or "",
+ 2055|            _last_desc,
+ 2056|        )
+ 2058|        # ── 域专精提示（P1）：按当前方向所属域注入方法论，切域时换心智模型 ──
+ 2059|        domain_hint = _domain_hint(state.planner.current_vuln_focus or "")
+ 2061|        # ── 场景识别（附录 C.3）：LLM 主产出；规则命中只做兜底与 angles 补全 ──
+ 2062|        _tm_eps = []
+ 2063|        if isinstance(state.planner.threat_model, dict):
+ 2064|            _tm_eps = state.planner.threat_model.get("entry_points", []) or []
+ 2065|        _scn_hits = _scenario_hits(state.current_goal or "", _tm_eps, _last_desc)
+ 2067|        scenario_hint = ""
+ 2068|        scenario_recog_hint = ""
+ 2069|        scenarios_view_hint = ""
+ 2070|        if state.planner.scenarios:
+ 2071|            scenarios_view_hint = _render_scenarios_view(state.planner.scenarios)
+ 2072|        else:
+ 2073|            # LLM 还没产出场景标签：首轮注入认知框架（怎么识别），规则命中兜底
+ 2074|            scenario_hint = _scenario_hint(state.current_goal or "", _tm_eps, _last_desc)
+ 2075|            scenario_recog_hint = self._scenario_recognition_hint(
+ 2076|                state, _scn_hits, _tm_eps)
+ 2078|        # 场景关联手册的 payload 片段：告诉"怎么测"（去重后限 2 个手册，控制长度）
+ 2079|        scenario_payload_hint = ""
+ 2080|        if _scn_hits:
+ 2081|            _pfiles: List[str] = []
+ 2082|            for _name, _angles, _files in _scn_hits:
+ 2083|                for _f in _files:
+ 2084|                    if _f not in _pfiles:
+ 2085|                        _pfiles.append(_f)
+ 2086|            _pparts = []
+ 2087|            for _f in _pfiles[:2]:
+ 2088|                _text = self._skill_blocks_text(_f, max_blocks=1, max_chars=600, prefer=_last_desc)
+ 2089|                if _text:
+ 2090|                    _pparts.append(f"—— 《{_f}》 ——\n{_text}")
+ 2091|            if _pparts:
+ 2092|                scenario_payload_hint = (
+ 2093|                    "\n━━━ 场景关联手册 payload（上述场景的具体测试方法，已注入，直接使用）━━━\n"
+ 2094|                    + "\n\n".join(_pparts) + "\n"
+ 2095|                )[:1600]
+ 2097|        # ── 攻击面测绘骨架（仅首轮）：先归纳路由语法族，禁止凭空猜路径 ──
+ 2098|        surface_hint = self._fetch_surface_hint(state)
+ 2100|        # ── 首轮方法论 + 未路由手册目录（P1 孤儿挂载）──
+ 2101|        bootstrap_hint = self._skill_bootstrap_hint(
+ 2102|            int(getattr(state, "execution_round", 0) or 0)
+ 2103|        )
+ 2105|        # ── CWE 模式质问清单（§5.3 用法1）：按当前方向路由模式条目注入。
+ 2106|        #    tasks 必须逐条对照 check_steps 生成；证明不齐的只能标假设 ──
+ 2107|        pattern_hint = ""
+ 2108|        _pats = _patterns_for_focus(state.planner.current_vuln_focus or "")
+ 2109|        if _pats:
+ 2110|            _pl: List[str] = []
+ 2111|            for p in _pats:
+ 2112|                _pl.append(
+ 2113|                    f"◆ {p.get('id')} {p.get('name', '')}（payload 出处: {p.get('knowledge_file', '')}）\n"
+ 2114|                    f"  质问清单: {'; '.join(str(s) for s in (p.get('check_steps') or [])[:6])}\n"
+ 2115|                    f"  必证: {'; '.join(str(s) for s in (p.get('prove_required') or [])[:4])}\n"
+ 2116|                    f"  误报自检: {'; '.join(str(s) for s in (p.get('false_positives') or [])[:3])}"
+ 2117|                )
+ 2118|            pattern_hint = (
+ 2121|                + "\n".join(_pl) + "\n"
+ 2122|            )
+ 2124|        # ── 利用链进度：跨轮要素沉淀，多步利用的下一跳必须基于已有要素 ──
+ 2125|        chain_hint = ""
+ 2126|        if state.planner.chain_notes:
+ 2127|            chain_hint = (
+ 2128|                "\n━━━ 利用链进度（多步利用必须基于这些已有要素继续构造下一跳，"
+ 2129|                "禁止从头重新探测）━━━\n"
+ 2130|                + "\n".join(f"  · {c}" for c in state.planner.chain_notes[-8:])
+ 2131|                + "\n"
+ 2132|            )
+ 2134|        # ── 结构化利用链视图（附录 C.4）：节点 have/missing/unknown + 卡点 ──
+ 2135|        chain_view_hint = chain_lib.render_prompt(state.planner.chains or [], max_chars=1500)
+ 2136|        questions_view_hint = _render_questions_view(state.planner)
+ 2138|        # ── 基础测试矩阵（P1b）：每个已识别场景的最少测试项，按场景名查表注入 ──
+ 2139|        baseline_hint = baseline_probes.render_hint(state.planner.scenarios or [], max_chars=2000)
+ 2140|        if baseline_hint:
+ 2141|            logger.info(
+ 2142|                "baseline_matrix_hint",
+ 2143|                **baseline_probes.stats(state.planner.scenarios or []),
+ 2144|                chars=len(baseline_hint),
+ 2145|            )
+ 2147|        # ── 参数矩阵候选（P0-2）：动作路由没有已知参数时，服务端给出必须试的参数名 ──
+ 2148|        param_hunt_hint = param_hunt.candidates_hint(state.planner.surface or {}, max_chars=900)
+ 2150|        # ── 组合利用工作台：资产面板 + 未破门槛 + 证据原文库（每轮先盘点 ──
+ 2151|        asset_hint = ""
+ 2152|        _ws_lines: List[str] = []
+ 2153|        if state.planner.assets:
+ 2154|            _ws_lines.append("【攻击资产面板——已到手的牌，本轮必须利用（含来源域，跨域产物可作他域输入）】")
+ 2155|            for a in state.planner.assets[-12:]:
+ 2156|                _ev = str(a.get("evidence", ""))[:140].replace("\n", " ")
+ 2157|                _dom = a.get("domain", "")
+ 2158|                _dom_label = {"web": "Web", "ai-llm": "AI"}.get(_dom, _dom or "?")
+ 2159|                _ws_lines.append(
+ 2160|                    f"· [{_dom_label}] [{a.get('kind')}] {str(a.get('desc'))[:110]}"
+ 2161|                    + (f" | 原文: {_ev}" if _ev else "")
+ 2162|                )
+ 2163|        if state.planner.blockers:
+ 2164|            _ws_lines.append("【未破门槛——本轮必须为每一项安排至少一个突破尝试任务】")
+ 2165|            for b in state.planner.blockers[-6:]:
+ 2166|                _ws_lines.append(f"· {str(b.get('desc'))[:150]}")
+ 2167|        if state.planner.evidence_vault:
+ 2168|            _ws_lines.append("【证据原文库——任务 description 可引用证据ID，如\"基于证据 E7 构造\"】")
+ 2169|            for e in state.planner.evidence_vault[-12:]:
+ 2170|                _head = str(e.get("content", ""))[:70].replace("\n", " ")
+ 2171|                _ws_lines.append(f"· E{e.get('id')} [{e.get('kind')}] {_head}")
+ 2172|        if _ws_lines:
+ 2173|            asset_hint = (
+ 2174|                "\n━━━ 组合利用工作台（生成任务前必须先盘点："
+ 2175|                "已确认漏洞的产物必须作为其他方向任务的输入，构造多漏洞联动利用链）━━━\n"
+ 2176|                + "\n".join(_ws_lines) + "\n"
+ 2177|            )
+ 2179|        # ── 上一轮反思建议的下一跳候选（优先采纳）──────────────
+ 2180|        next_hops_hint = ""
+ 2181|        _sns = (state.planner.latest_reflection or {}).get("suggested_next_steps") or []
+ 2182|        if isinstance(_sns, list) and _sns:
+ 2183|            next_hops_hint = (
+ 2184|                "\n━━━ 上轮反思建议的下一跳候选（优先采纳，除非有更强理由）━━━\n"
+ 2185|                + "\n".join(f"  · {str(s)[:160]}" for s in _sns[:3]) + "\n"
+ 2186|            )
+ 2188|        # ── 侦察种子（主动扫描 + 被动 OSINT 命中，规划起点：机器枚举打底）──
+ 2189|        # 确定性事实（dirsearch 路径 / JS 端点与线索 / 端口 / 指纹）全量注入，
+ 2190|        # 不做条数裁剪；只有 CVE/暴露面这类假设种子限量，避免挤占上下文。
+ 2191|        scan_hint = ""
+ 2192|        if state.planner.scan_seeds:
+ 2193|            _facts: List[Dict[str, Any]] = []
+ 2194|            _hyps: List[Dict[str, Any]] = []
+ 2195|            for _s in state.planner.scan_seeds:
+ 2196|                if not isinstance(_s, dict):
+ 2197|                    continue
+ 2198|                (_facts if _s.get("kind") in _SEED_FACT_KINDS else _hyps).append(_s)
+ 2200|            def _seed_line(_s: Dict[str, Any]) -> str:
+ 2201|                _desc = str(_s.get("desc"))[:240]
+ 2202|                if _s.get("soft404") is True:
+ 2203|                    # 软404 命中数量可能上百条（宽泛匹配站），证据全是同一句
+ 2204|                    # "疑似兜底页"——省掉重复证据，路径本身一条不丢。
+ 2205|                    return f"· [{_s.get('kind')}] {_desc}（疑似软404，需核实）"
+ 2206|                _ev = str(_s.get("evidence", ""))[:90]
+ 2207|                return (f"· [{_s.get('kind')}] {_desc}"
+ 2208|                        + (f" | {_ev}" if _ev else ""))
+ 2210|            _sl: List[str] = []
+ 2211|            _used = 0
+ 2212|            _omitted = 0
+ 2213|            for _s in _facts:
+ 2214|                _ln = _seed_line(_s)
+ 2215|                if _used + len(_ln) + 1 > _SEED_FACT_PROMPT_CHARS:
+ 2216|                    _omitted += 1
+ 2217|                    continue
+ 2218|                _sl.append(_ln)
+ 2219|                _used += len(_ln) + 1
+ 2220|            if _omitted:
+ 2221|                _sl.append(f"· …另有 {_omitted} 条确定性种子未展开"
+ 2222|                           "（完整清单仍在 scan_seeds 状态里，未丢弃）")
+ 2223|            _hshown = 0
+ 2224|            for _s in _hyps[:_SEED_HYPOTHESIS_MAX]:
+ 2225|                _sl.append(_seed_line(_s))
+ 2226|                _hshown += 1
+ 2227|            if len(_hyps) > _hshown:
+ 2228|                _sl.append(f"· …另有 {len(_hyps) - _hshown} 条假设种子（CVE/暴露面，待验证）")
+ 2229|            scan_hint = (
+ 2234|                + "\n".join(_sl) + "\n"
+ 2235|            )
+ 2237|        # ── 威胁建模（§4）：首轮产出的攻击面切片，后续轮任务必须钉住入口点 ──
+ 2238|        threat_hint = ""
+ 2239|        _tm = state.planner.threat_model
+ 2240|        if isinstance(_tm, dict):
+ 2241|            _tl: List[str] = []
+ 2242|            if _tm.get("assets"):
+ 2243|                _tl.append("资产: " + "；".join(str(a)[:60] for a in _tm["assets"][:10]))
+ 2244|            if _tm.get("trust_boundaries"):
+ 2245|                _tl.append("信任边界: " + "；".join(
+ 2246|                    (f"{b['name']}({b['desc']})" if b.get("desc") else b["name"])
+ 2247|                    for b in _tm["trust_boundaries"][:6]))
+ 2248|            _eps = [e for e in (_tm.get("entry_points") or []) if isinstance(e, dict)]
+ 2249|            def _ep_str(e: Dict[str, Any]) -> str:
+ 2250|                _ps = e.get("params") or []
+ 2251|                return (f"{e.get('id','?')} {e.get('method','GET')} {str(e.get('url',''))[:70]}"
+ 2252|                        + (f" | 参数:{','.join(str(p) for p in _ps[:4])}" if _ps else ""))
+ 2253|            _pub = [e for e in _eps if not e.get("auth_required")]
+ 2254|            _priv = [e for e in _eps if e.get("auth_required")]
+ 2255|            if _pub:
+ 2256|                _tl.append("未认证入口: " + "；".join(_ep_str(e) for e in _pub[:8]))
+ 2257|            if _priv:
+ 2258|                _tl.append("需认证入口(先攻 A07/凭据): " + "；".join(_ep_str(e) for e in _priv[:8]))
+ 2259|            if _tm.get("counterexamples"):
+ 2260|                _tl.append("反例假设(优先设计证伪实验): " + "；".join(
+ 2261|                    str(c)[:60] for c in _tm["counterexamples"][:6]))
+ 2262|            if _tl:
+ 2263|                threat_hint = (
+ 2264|                    "\n━━━ 威胁模型（首轮产出的攻击面切片，本轮任务必须钉住具体入口点并在"
+ 2265|                    "description 标注 EP#；未破的入口点禁止重复盲测同一参数）━━━\n"
+ 2266|                    + "\n".join(f"  · {l}" for l in _tl) + "\n"
+ 2267|                )
+ 2269|        # ── 用户实时纠偏/补充（steer）：运行中追加的指令，本轮必须纳入 ──
+ 2270|        steering_hint = ""
+ 2271|        if self._steering_consumed < len(self.steering):
+ 2272|            _steers = self.steering[self._steering_consumed:]
+ 2273|            self._steering_consumed = len(self.steering)
+ 2274|            steering_hint = (
+ 2275|                "\n⚠️⚠️ 【用户实时指令——最高优先级，本轮任务必须体现】⚠️⚠️\n"
+ 2276|                + "\n".join(f"  · {str(s)[:300]}" for s in _steers[-3:]) + "\n"
+ 2277|            )
+ 2279|        # ── 回显相同警告 + 防沉迷历史（由 executor 节点记录）────────────
+ 2280|        same_output_warnings = [
+ 2281|            r.get("same_output_warning") for r in (state.current_results or [])
+ 2282|            if r.get("same_output_warning")
+ 2283|        ]
+ 2284|        anti_triggered_count = sum(
+ 2285|            1 for r in (state.current_results or [])
+ 2286|            if r.get("anti_addiction_triggered")
+ 2287|        )
+ 2288|        same_output_hint = ""
+ 2289|        if same_output_warnings:
+ 2290|            same_output_hint = (
+ 2291|                f"\n⚠️ 上轮 {len(same_output_warnings)} 个任务回显与历史完全相同"
+ 2292|                f"——当前 payload 已无效，必须换用完全不同的测试角度或参数！\n"
+ 2293|            )
+ 2294|        if anti_triggered_count > 0:
+ 2295|            same_output_hint += (
+ 2296|                f"⚠️ 上轮 {anti_triggered_count} 个任务因防沉迷被拦截"
+ 2297|                f"（与历史过于相似），绝对禁止重复同一思路！\n"
+ 2298|            )
+ 2299|        # ── 无效重复任务清单（Planner 直接可见，禁止再生成相同/微变体）────
+ 2300|        _dup_tasks = [
+ 2301|            r for r in (state.current_results or [])
+ 2302|            if r.get("same_output_warning") or r.get("anti_addiction_triggered")
+ 2303|        ][:6]
+ 2304|        _dup_brief = ""
+ 2305|        if _dup_tasks:
+ 2306|            _dup_lines = []
+ 2307|            for r in _dup_tasks:
+ 2308|                t = r.get("task") or {}
+ 2309|                _dup_lines.append(
+ 2310|                    f"· {t.get('tool', '?')} {json.dumps(t.get('arguments', {}), ensure_ascii=False)[:90]}"
+ 2311|                )
+ 2312|            _dup_brief = (
+ 2313|                "\n⚠️ 上轮无效/重复任务（绝不允许再生成相同或微变体——必须换工具、换参数或换注入角度）:\n"
+ 2314|                + "\n".join(_dup_lines) + "\n"
+ 2315|            )
+ 2317|        _TOOL_DESCRIPTIONS = {
+ 2318|            "browser_navigate":     "导航到已知URL（禁止搜索引擎）",
+ 2319|            "browser_execute_js":   "执行页面JS",
+ 2320|            "browser_get_content":  "获取页面HTML",
+ 2321|            "browser_screenshot":   "页面截图",
+ 2322|            "execute_python":       "执行Python（httpx请求/数据处理）参数名 code",
+ 2323|            "execute_shell":        "执行Shell命令，参数名 command",
+ 2324|            "http_request":         "HTTP 请求（SDK，证据落盘；参数名 method/url/params/headers/data/json/session）",
+ 2325|            "http_fuzz":            "参数 fuzz（参数名 url/param/payloads/oracle/body_type/session）",
+ 2327|            "http_history_detail":  "按 id 取 Caido 历史原始请求/响应报文（参数名 id）",
+ 2328|            "http_surface":         "结构化测绘 URL（入口/表单/参数/模块/软404；参数名 url/depth/max_pages）——换目标或需要入口清单时先用它",
+ 2329|            "filter_profile":       "WAF/校验指纹矩阵（参数名 url/param/method/body_type/payloads）——先看清什么被拦再设计绕过",
+ 2330|            "known_chain":          "离线已知链情报（参数名 product/version）——画像后查该产品的链、前提与所需证据",
+ 2331|            "knowledge_search":     "搜索知识库",
+ 2332|            "knowledge_get_detail": "知识库详情",
+ 2333|            "knowledge_save":       "保存知识库",
+ 2334|        }
+ 2335|        tool_desc_lines = "\n".join(
+ 2336|            f"  - {name}: {_TOOL_DESCRIPTIONS.get(name, '(no description)')}"
+ 2337|            for name in self.tools.keys()
+ 2338|        )
+ 2340|        # 已确认漏洞摘要
+ 2341|        confirmed_summary = json.dumps(
+ 2342|            [{"vuln": v.get("vuln_type"), "proof": v.get("proof_brief")}
+ 2343|             for v in state.planner.confirmed_vulns],
+ 2344|            ensure_ascii=False
+ 2345|        ) if state.planner.confirmed_vulns else "无"
+ 2347|        # 已尝试 payload 记录（最近 5 条，避免重复）
+ 2348|        tried_payloads_hint = ""
+ 2349|        if state.planner.tried_payloads:
+ 2350|            recent = [p[:40] for p in state.planner.tried_payloads[-5:]]
+ 2351|            tried_payloads_hint = f"\n已尝试（禁止重复）: {recent}\n"
+ 2353|        # 「引用即验证」：上一轮反思里写下的字面值，本轮必须原样重放
+ 2354|        pending_verify_hint = _pending_verification_hint(state.planner.pending_verifications)
+ 2356|        # 证伪第三态：上一轮"缺证据"的缺口，本轮必须补证
+ 2357|        evidence_gap_hint = _evidence_gap_hint(state.planner.evidence_gaps)
+ 2359|        # 路由语法族账本：死族禁止清单 + 已确认可用族
+ 2360|        _known_grammars = [
+ 2361|            g for g, s in (state.planner.route_stats or {}).items()
+ 2362|            if int(s.get("ok") or 0) > 0 and g not in (state.planner.dead_routes or [])
+ 2363|        ]
+ 2364|        route_hint = _route_grammar_hint(
+ 2365|            state.planner.dead_routes or [],
+ 2366|            state.planner.route_stats or {},
+ 2367|            _known_grammars,
+ 2368|        )
+ 2370|        # 强制切换方向指令
+ 2371|        pivot_instruction = ""
+ 2372|        if state.planner.force_pivot:
+ 2373|            stalled = state.planner.current_vuln_focus or "当前方向"
+ 2374|            done_dirs = list(set(state.planner.stalled_directions + state.planner.completed_directions))
+ 2375|            done_codes = {_dir_code(d) for d in done_dirs}
+ 2376|            remaining = [d for d in _ALL_DIRECTION_NAMES if _dir_code(d) not in done_codes]
+ 2377|            pivot_instruction = f"""\n⚠️ 【强制切换方向】「{stalled}」已完成或停滞。禁止重复: {done_dirs}。剩余方向: {remaining}。立即切换到第一个剩余方向。\n"""
+ 2379|        # 截断 rejected_strategies，只保留最近 5 条
+ 2380|        _rejected_brief = dict(list(state.planner.rejected_strategies.items())[-5:])
+ 2382|        # 如果已经有确认的漏洞，调整策略以探索其他方向
+ 2383|        has_confirmed_vulns = len(state.planner.confirmed_vulns) > 0
+ 2384|        exploration_guidance = ""
+ 2385|        if has_confirmed_vulns:
+ 2386|            exploration_guidance = f"已确认 {len(state.planner.confirmed_vulns)} 个漏洞，优先探索其他未测试的 OWASP 方向，避免重复已确认方向。"
+ 2388|        # ── 计划驱动：总轮数 / 规划模式 / 当前测试文档 ─────────────────
+ 2389|        _plan_total = state.planner.total_rounds or self.max_iterations
+ 2390|        _is_final_round = (state.execution_round + 1) >= _plan_total
+ 2391|        if state.execution_round == 0:
+ 2392|            _plan_mode = "init"
+ 2393|        elif _is_final_round:
+ 2394|            _plan_mode = "final"
+ 2395|        else:
+ 2396|            _plan_mode = "update"
+ 2397|        _test_plan_str = self._test_plan_brief(state.planner.test_plan)
+ 2398|        # 文档用例进度统计 + 上轮 Reflector 轮数建议（动态轮数决策依据）
+ 2399|        _plan_progress = "（文档未生成）"
+ 2400|        if state.planner.test_plan:
+ 2401|            _pp = {"pending": 0, "done": 0, "found": 0, "failed": 0, "other": 0}
+ 2402|            for _d in state.planner.test_plan.get("directions", []):
+ 2403|                for _c in _d.get("cases", []):
+ 2404|                    _st = str(_c.get("status", "pending"))
+ 2405|                    _pp[_st if _st in _pp else "other"] += 1
+ 2406|            _plan_progress = (f"pending={_pp['pending']} done={_pp['done']} "
+ 2407|                              f"found={_pp['found']} failed={_pp['failed']}")
+ 2408|        _rs = state.planner.latest_reflection.get("rounds_suggestion") if state.planner.latest_reflection else None
+ 2409|        _rounds_suggestion_str = (
+ 2410|            f"{_rs.get('action', 'keep')}（{str(_rs.get('reason', ''))[:80]}）"
+ 2411|            if isinstance(_rs, dict) else "无"
+ 2412|        )
+ 2414|        # 会话历史前缀（enriched_goal 中【当前目标】之前的部分）：各处提示词里的
+ 2415|        # _real_goal 会剥离历史，但历史是同会话跨问题记忆的唯一来源，必须显式喂给
+ 2416|        # Planner，否则第二次提问会像第一次一样从零规划。
+ 2417|        _session_hist = _history_of_goal(state.current_goal)
+ 2418|        session_ctx = (
+ 2419|            f"\n━━━ 会话记忆（此前对话的目标与结论，制定计划前必须先理解，避免重复已完成的测试）━━━\n{_session_hist}\n"
+ 2420|            if _session_hist else ""
+ 2421|        )
+ 2425|        # ── 作战简报（上轮画像/能力/假设）与确定性测绘清单，置于提示词最前 ──
+ 2426|        _brief = state.planner.target_brief or {}
+ 2427|        brief_hint = ""
+ 2428|        if isinstance(_brief, dict) and _brief:
+ 2429|            _pf = _brief.get("profile") or {}
+ 2430|            _cp = _brief.get("capabilities") or {}
+ 2431|            _hy = _brief.get("hypothesis") or {}
+ 2432|            _lines = ["", "━━━ 作战简报（上轮画像，请先更新再出任务）━━━"]
+ 2433|            if _pf:
+ 2434|                _lines.append(
+ 2435|                    "画像: %s %s / %s" % (
+ 2436|                        str(_pf.get("product", ""))[:40], str(_pf.get("version", ""))[:20],
+ 2437|                        str(_pf.get("framework", ""))[:40]))
+ 2438|                _kc = _pf.get("known_chains") or []
+ 2439|                if _kc:
+ 2440|                    _lines.append("已知链: " + " | ".join(str(x)[:70] for x in list(_kc)[:3]))
+ 2441|            if _cp:
+ 2442|                _lines.append(
+ 2443|                    "能力: identity=%s source_access=%s%s" % (
+ 2444|                        str(_cp.get("identity", "none"))[:12], _cp.get("source_access", False),
+ 2445|                        (" | " + str(_cp.get("notes", ""))[:100]) if _cp.get("notes") else ""))
+ 2446|            if _hy:
+ 2447|                _lines.append(
+ 2448|                    "主攻链: %s｜前提: %s｜状态: %s" % (
+ 2449|                        str(_hy.get("chain", ""))[:90], str(_hy.get("prereq", ""))[:60],
+ 2450|                        str(_hy.get("status", "testing"))[:24]))
+ 2451|                if str(_hy.get("status", "")) == "blocked_by_prereq":
+ 2452|                    _lines.append("⚠ 前提未补齐：本轮 tasks 必须是补前提动作，补齐前禁止换方向")
+ 2453|            brief_hint = "\n".join(_lines) + "\n"
+ 2455|        inventory_hint = ""
+ 2456|        if state.planner.surface_inventory:
+ 2457|            inventory_hint = (
+ 2458|                "\n━━━ 目标测绘清单（确定性采集，思考前的事实）━━━\n"
+ 2459|                + state.planner.surface_inventory[:2200] + "\n"
+ 2460|            )
+ 2464|        # ── 静态前缀（跨轮逐字一致 → 命中 provider 前缀缓存）──────────────
+ 2465|        # 角色/工具表/手册/字典/知识库/规划原则全部前置，动态内容（目标、文档、
+ 2466|        # 状态、hints）后置。旧实现把这段放在末尾，前缀每轮都变，缓存永不命中，
+ 2467|        # 每轮白付 ~4.5k 输入 token。
+ 2474|        # 静态前缀在前、动态内容在后：前缀跨轮不变，provider 侧可命中缓存。
+ 2475|        prompt = prompt_static + prompt
+ 2477|        try:
+ 2478|            content = await _llm_invoke_with_retry(self.llm, prompt, max_tokens=12000)
+ 2479|            plan = _extract_json(content)
+ 2480|            if plan and plan.get("tasks"):
+ 2481|                state.current_tasks = plan.get("tasks")
+ 2483|                # ── 首轮确定性动作（不依赖模型自觉）────────────
+ 2484|                if state.execution_round == 0:
+ 2485|                    _m_url = re.search(r"https?://[^\s'\"<>)\]]+", str(state.current_goal or ""))
+ 2486|                    _target = _m_url.group(0).rstrip(".,;)") if _m_url else ""
+ 2487|                    if _target:
+ 2488|                        _names = {str(t.get("tool") or "") for t in state.current_tasks}
+ 2489|                        _inject = []
+ 2490|                        if "http_surface" not in _names:
+ 2491|                            _inject.append({
+ 2492|                                "tool": "http_surface",
+ 2493|                                "arguments": {"url": _target, "depth": 1},
+ 2494|                                "description": "首轮确定性测绘：入口/表单真实参数/模块/软404基线（先生成事实，再规划）",
+ 2495|                            })
+ 2496|                        _prod = ""
+ 2497|                        _pb = plan.get("target_brief") if isinstance(plan.get("target_brief"), dict) else {}
+ 2498|                        if isinstance(_pb.get("profile"), dict):
+ 2499|                            _prod = str(_pb["profile"].get("product") or "")
+ 2500|                        if _prod and "known_chain" not in _names:
+ 2501|                            _inject.append({
+ 2502|                                "tool": "known_chain",
+ 2503|                                "arguments": {"product": _prod, "version": str((_pb.get("profile") or {}).get("version") or "")},
+ 2504|                                "description": f"查 {_prod} 的已知链与前提（prereq 即下一轮任务）",
+ 2505|                            })
+ 2506|                        if _inject:
+ 2507|                            state.current_tasks = _inject + list(state.current_tasks)
+ 2508|                            logger.info("round0_recon_injected", tools=[t["tool"] for t in _inject], target=_target)
+ 2510|                # ── 作战简报落库（画像/能力/主攻链）──────────────
+ 2511|                _brief_new = plan.get("target_brief")
+ 2512|                if isinstance(_brief_new, dict) and _brief_new:
+ 2513|                    state.planner.target_brief = _brief_new
+ 2514|                    _hy = _brief_new.get("hypothesis") or {}
+ 2515|                    _pf = _brief_new.get("profile") or {}
+ 2516|                    logger.info(
+ 2517|                        "target_brief_updated",
+ 2518|                        product=str(_pf.get("product", ""))[:40],
+ 2519|                        version=str(_pf.get("version", ""))[:20],
+ 2520|                        status=str(_hy.get("status", ""))[:24],
+ 2521|                        chain=str(_hy.get("chain", ""))[:60],
+ 2522|                    )
+ 2524|                # ── 前提缺口 → 身份获取动作（代码兜底，不等模型自觉）──
+ 2525|                try:
+ 2526|                    _hy0 = state.planner.target_brief.get("hypothesis") if isinstance(state.planner.target_brief, dict) else None
+ 2527|                    _st0 = str((_hy0 or {}).get("status") or "")
+ 2528|                    _pr0 = str((_hy0 or {}).get("prereq") or "").lower()
+ 2529|                    _chain0 = str((_hy0 or {}).get("chain") or "").lower()
+ 2530|                    _ident_keys = ("admin", "login", "password", "credential", "cookie", "session", "getshell", "upload", "\u540e\u53f0", "\u5f31\u53e3\u4ee4", "\u767b\u5f55", "\u53e3\u4ee4", "\u51ed\u636e")
+ 2531|                    _need_ident = any(k in (_pr0 + " " + _chain0) for k in _ident_keys)
+ 2532|                    if _st0 == "blocked_by_prereq" and _need_ident:
+ 2533|                        _descs0 = " ".join(str(t.get("description") or "") for t in state.current_tasks).lower()
+ 2534|                        _mu = re.search(r"https?://[^\s'\"<>)\]]+", str(state.current_goal or ""))
+ 2535|                        _tg = _mu.group(0).rstrip(".,;)") if _mu else ""
+ 2536|                        _tried = any(k in _descs0 for k in ("login_try", "admin/admin", "\u9ed8\u8ba4\u53e3\u4ee4", "\u5f31\u53e3\u4ee4", "\u8bd5\u767b\u5f55"))
+ 2537|                        if _tg and not _tried:
+ 2538|                            state.current_tasks = [_build_identity_task(_tg, _pr0 or "admin")] + list(state.current_tasks)
+ 2539|                            logger.info("prereq_identity_task_injected", prereq=(_pr0 or "admin")[:60], target=_tg)
+ 2540|                except Exception as _e0:  # noqa: BLE001
+ 2541|                    logger.warning("prereq_identity_task_failed", error=str(_e0)[:120])
+ 2544|                # ── 场景标签落地（LLM 主产出，服务端校验；附录 C.3）──────
+ 2545|                try:
+ 2546|                    if isinstance(plan.get("scenarios"), list):
+ 2547|                        _sstats = _apply_llm_scenarios(state, plan.get("scenarios"))
+ 2548|                        logger.info(
+ 2549|                            "scenarios_applied",
+ 2550|                            round=state.execution_round + 1,
+ 2551|                            total=len(state.planner.scenarios or []),
+ 2552|                            llm=_sstats.get("llm", 0),
+ 2553|                            fallback=_sstats.get("fallback", 0),
+ 2554|                            downgraded=_sstats.get("downgraded", 0),
+ 2555|                        )
+ 2556|                except Exception as _es:  # noqa: BLE001
+ 2557|                    logger.warning("scenarios_apply_failed", error=str(_es)[:160])
+ 2559|                # ── 利用链落地（LLM chain_updates → known_chains 补骨架 → fallback）──
+ 2560|                try:
+ 2561|                    _brief_now = state.planner.target_brief if isinstance(
+ 2562|                        state.planner.target_brief, dict) else {}
+ 2563|                    _prof = _brief_now.get("profile") or {}
+ 2564|                    _prod = str(_prof.get("product") or "")
+ 2565|                    _ver = str(_prof.get("version") or "")
+ 2566|                    _crep = chain_lib.apply_updates(
+ 2567|                        state.planner.chains or [],
+ 2568|                        plan.get("chain_updates"),
+ 2569|                        state.planner.surface or {},
+ 2570|                        state.planner.confirmed_vulns or [],
+ 2571|                        state.planner.assets or [],
+ 2572|                    )
+ 2573|                    _chains = _crep["chains"]
+ 2574|                    if _prod:
+ 2575|                        _chains = chain_lib.merge_known(
+ 2576|                            _chains, _prod, _ver, max_chains=4, limit=2)
+ 2577|                    if not _chains:
+ 2578|                        _chains = chain_lib.fallback_chains(
+ 2579|                            state.planner.surface or {},
+ 2580|                            state.planner.confirmed_vulns or [],
+ 2581|                            product=_prod, max_chains=2)
+ 2582|                    state.planner.chains = _chains
+ 2583|                    logger.info(
+ 2584|                        "chains_applied",
+ 2585|                        round=state.execution_round + 1,
+ 2586|                        total=len(_chains),
+ 2587|                        accepted=int(_crep.get("accepted") or 0),
+ 2588|                        rejected=int(_crep.get("rejected") or 0),
+ 2589|                        downgraded=int(_crep.get("downgraded") or 0),
+ 2590|                        product=_prod[:30],
+ 2591|                    )
+ 2592|                except Exception as _ec:  # noqa: BLE001
+ 2593|                    logger.warning("chains_apply_failed", error=str(_ec)[:160])
+ 2595|                # ── 卡点提问落地（ask_user → planner.user_questions）──────
+ 2596|                try:
+ 2597|                    _qstats = _apply_llm_questions(state, plan.get("ask_user"))
+ 2598|                    if _qstats.get("added"):
+ 2599|                        logger.info("questions_applied",
+ 2600|                                    round=state.execution_round + 1,
+ 2601|                                    added=_qstats.get("added", 0),
+ 2602|                                    pending=_qstats.get("pending", 0),
+ 2603|                                    dup=_qstats.get("dup", 0),
+ 2604|                                    capped=_qstats.get("capped", 0))
+ 2605|                except Exception as _eq:  # noqa: BLE001
+ 2606|                    logger.warning("questions_apply_failed", error=str(_eq)[:160])
+ 2608|                # LLM 没提问但链已标 blocked_at → 服务端兜底问（一问只补事实缺口）
+ 2609|                try:
+ 2610|                    _qfb = _fallback_questions(state)
+ 2611|                    if _qfb:
+ 2612|                        logger.info("questions_fallback", round=state.execution_round + 1,
+ 2613|                                    added=_qfb,
+ 2614|                                    pending=len(_pending_questions(state.planner)))
+ 2615|                except Exception as _eq2:  # noqa: BLE001
+ 2616|                    logger.warning("questions_fallback_failed", error=str(_eq2)[:160])
+ 2618|                # ── skill 命中度量（P1）：注入的块有没有真被写进任务 ──────
+ 2619|                # 只统计本轮新注入的块（_last_skill_blocks 在拼 hint 时写入）；
+ 2620|                # 签名 = 块内首个可执行行，模型照抄 payload 时才计命中。
+ 2621|                _blocks_now = list(getattr(self, "_last_skill_blocks", []) or [])
+ 2622|                if _blocks_now:
+ 2623|                    _tasks_text = json.dumps(state.current_tasks, ensure_ascii=False)
+ 2624|                    _stats, _hit = _accumulate_skill_usage(
+ 2625|                        state.planner.skill_stats, _blocks_now, _tasks_text,
+ 2626|                    )
+ 2627|                    state.planner.skill_stats = _stats
+ 2628|                    # 块条目是 dict（{"id","sig","keys"}），不能按二元组解包——
+ 2629|                    # 旧写法 `for bid, _ in blocks` 会抛 ValueError 把整个 planner 打挂。
+ 2630|                    _ids = [b.get("id") if isinstance(b, dict) else str(b[0]) for b in _blocks_now]
+ 2631|                    state.planner.skill_blocks = _ids
+ 2632|                    _total = max(1, _stats["injected"])
+ 2633|                    logger.info(
+ 2634|                        "skill_block_usage",
+ 2635|                        injected=len(_blocks_now), used=_hit,
+ 2636|                        total_injected=_stats["injected"], total_used=_stats["used"],
+ 2637|                        hit_rate=round(_stats["used"] / _total, 3),
+ 2638|                        blocks=_ids,
+ 2639|                    )
+ 2641|                # ── 计划驱动：总轮数与测试文档维护 ────────────────────────
+ 2642|                if state.execution_round == 0:
+ 2643|                    # 首轮：确定总思考轮数（提前规划，后续按此推进）
+ 2644|                    # 强制至少 3 轮，避免 LLM 保守设 2 轮导致只跑一轮就收尾
+ 2645|                    tr = plan.get("total_rounds")
+ 2646|                    if isinstance(tr, int):
+ 2647|                        tr = max(3, min(self.max_iterations, tr))
+ 2648|                    else:
+ 2649|                        tr = min(self.max_iterations, 8)
+ 2650|                    state.planner.total_rounds = tr
+ 2651|                    logger.info("plan_total_rounds_set", total=tr)
+ 2653|                    # 首轮生成的测试文档用例必须全是 pending，防止 LLM 误标为 done 触发提前收尾
+ 2654|                    tp = plan.get("test_plan")
+ 2655|                    if isinstance(tp, dict):
+ 2656|                        for _d in tp.get("directions", []):
+ 2657|                            for _c in _d.get("cases", []):
+ 2658|                                _c["status"] = "pending"
+ 2660|                    # ── 威胁建模（§4）：首轮强制产出，归一化后存档，后续轮注入攻击面切片 ──
+ 2661|                    _tm = _normalize_threat_model(plan.get("threat_model"))
+ 2662|                    if _tm:
+ 2663|                        state.planner.threat_model = _tm
+ 2664|                        logger.info("threat_model_stored",
+ 2665|                                    assets=len(_tm.get("assets") or []),
+ 2666|                                    entry_points=len(_tm.get("entry_points") or []))
+ 2667|                    else:
+ 2668|                        logger.warning("threat_model_missing_or_invalid", round=1)
+ 2670|                # 测试文档：init 用 test_plan 生成；update/final 用 test_plan_patch
+ 2671|                # 增量合并（按 id upsert，未列出的用例保留）。旧实现要求每轮重写
+ 2672|                # 全量文档，模型输出 5-6k token 且经常漏删/漏带用例（29→38→35→29），
+ 2673|                # 既贵又不可靠。
+ 2674|                _tp_full = plan.get("test_plan")
+ 2675|                _tp_patch = plan.get("test_plan_patch")
+ 2676|                if isinstance(_tp_full, dict) and _tp_full.get("directions") and state.execution_round == 0:
+ 2677|                    state.planner.test_plan = _tp_full
+ 2678|                    _n_cases = sum(len(d.get("cases", [])) for d in _tp_full.get("directions", []))
+ 2679|                    logger.info("test_plan_updated",
+ 2680|                                round=state.execution_round + 1, directions=len(_tp_full["directions"]), cases=_n_cases)
+ 2681|                elif isinstance(_tp_patch, dict) and _tp_patch.get("directions"):
+ 2682|                    _merged, _added, _updated = self._apply_test_plan_patch(
+ 2683|                        state.planner.test_plan, _tp_patch)
+ 2684|                    state.planner.test_plan = _merged
+ 2685|                    _n_cases = sum(len(d.get("cases", [])) for d in _merged.get("directions", []))
+ 2686|                    logger.info("test_plan_patched",
+ 2687|                                round=state.execution_round + 1, added=_added,
+ 2688|                                updated=_updated, cases=_n_cases)
+ 2689|                elif isinstance(_tp_full, dict) and _tp_full.get("directions"):
+ 2690|                    # update 轮模型仍回了全量文档：按增量合并处理（不整段覆盖）。
+ 2691|                    # 整段覆盖会让它漏写的用例直接消失——这正是 29→38→35→29 抖动的来源。
+ 2692|                    _merged, _added, _updated = self._apply_test_plan_patch(
+ 2693|                        state.planner.test_plan, _tp_full)
+ 2694|                    state.planner.test_plan = _merged
+ 2695|                    _n_cases = sum(len(d.get("cases", [])) for d in _merged.get("directions", []))
+ 2696|                    logger.info("test_plan_full_merged_in_update",
+ 2697|                                round=state.execution_round + 1, added=_added,
+ 2698|                                updated=_updated, cases=_n_cases)
+ 2699|                else:
+ 2700|                    # 兜底：模型偶尔整段省略 test_plan（首轮尤甚）。文档是前端
+ 2701|                    # "测试文档/任务清单"卡片与服务端收尾判据的输入，缺了会整轮空白，
+ 2702|                    # 也会让 _should_continue 的"用例全终态"分支永远走不到。
+ 2703|                    self._synthesize_test_plan(state)
+ 2705|                # 动态轮数调整：Planner 基于文档进度 + Reflector 建议决策
+ 2706|                # clamp: 单次 ≤±2，总轮数 ∈ [max(3, 当前轮+1), max_iterations]。
+ 2707|                # 下界为"当前轮+1"而非"+2"：旧实现 +2 会把"最后一轮"永远推到未来
+ 2708|                # （负调整也一样被抬升），计划轮数永不耗尽，只能跑满 max_iterations 收场。
+ 2709|                _adj = plan.get("rounds_adjust")
+ 2710|                if state.execution_round > 0 and isinstance(_adj, (int, float)) and int(_adj) != 0:
+ 2711|                    _adj = max(-2, min(2, int(_adj)))
+ 2712|                    _cur_total = state.planner.total_rounds or self.max_iterations
+ 2713|                    _new_total = max(max(3, state.execution_round + 1),
+ 2714|                                     min(self.max_iterations, _cur_total + _adj))
+ 2715|                    if _new_total != _cur_total:
+ 2716|                        state.planner.total_rounds = _new_total
+ 2717|                        logger.info("plan_rounds_adjusted",
+ 2718|                                    old=_cur_total, new=_new_total, adjust=_adj)
+ 2719|                    else:
+ 2720|                        logger.info("plan_rounds_adjust_clamped", old=_cur_total, adjust=_adj)
+ 2722|                state.planner.previous_plan = {
+ 2723|                    "round": state.execution_round,
+ 2724|                    "tasks": state.current_tasks,
+ 2725|                }
+ 2726|                state.planner.planning_history.append({
+ 2727|                    "round": state.execution_round,
+ 2728|                    "tasks": state.current_tasks,
+ 2729|                    "reasoning": plan.get("reasoning", ""),
+ 2730|                })
+ 2732|                # 记录本轮 payload 摘要（避免重复）
+ 2733|                payload_summary = plan.get("tried_summary")
+ 2734|                if payload_summary:
+ 2735|                    state.planner.tried_payloads.append(payload_summary)
+ 2736|                    if len(state.planner.tried_payloads) > 50:
+ 2737|                        state.planner.tried_payloads = state.planner.tried_payloads[-50:]
+ 2739|                # 更新当前漏洞方向（含 force_pivot 硬校验）
+ 2740|                self._apply_focus_decision(state, plan)
+ 2741|            else:
+ 2742|                reason = "解析失败" if plan is None else "空任务列表"
+ 2743|                logger.warning("planner_invalid_output", reason=reason, content=content[:200])
+ 2744|                # 解析失败或空列表时重试，避免因无任务导致循环提前结束
+ 2745|                state.current_tasks = await self._planner_retry(state)
+ 2746|        except Exception as e:
+ 2747|            logger.error("planner_failed", error=str(e))
+ 2748|            state.current_tasks = await self._planner_retry(state)
+ 2750|        return state

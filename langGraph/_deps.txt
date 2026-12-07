@@ -1,0 +1,65 @@
+   95-  114 _load_cwe_patterns                 -> -
+  120-  142 _load_scenarios                    -> -
+  145-  154 _patterns_for_focus                -> _dir_code, _load_cwe_patterns
+  157-  194 _normalize_threat_model            -> -
+  204-  206 _nuclei_available                  -> -
+  209-  210 _ffuf_available                    -> -
+  213-  218 _wordlist_dir                      -> -
+  226-  247 _wordlist_catalog                  -> _wordlist_dir
+  250-  262 _nmap_path                         -> -
+  265-  266 _nmap_available                    -> _nmap_path
+  375-  382 _block_signature                   -> -
+  395-  405 _block_keywords                    -> -
+  408-  410 _block_entry                       -> _block_keywords, _block_signature
+  413-  437 _count_block_usage                 -> -
+  440-  450 _accumulate_skill_usage            -> _count_block_usage
+  453-  460 _skill_referenced_files            -> -
+  464-  493 _validate_skill_index_consistency  -> _skill_referenced_files
+  507-  545 _fit_prompt_budget                 -> -
+  548-  697 _llm_invoke_with_retry             -> _fit_prompt_budget
+  700-  743 _extract_json                      -> -
+  746-  752 _real_goal                         -> -
+  755-  761 _history_of_goal                   -> -
+  812-  824 _dir_code                          -> -
+  827-  831 _norm_dir                          -> _dir_code
+  834-  850 _domain_hint                       -> _dir_code
+  857-  869 _scenario_hits                     -> _load_scenarios
+  872-  887 _scenario_hint                     -> _scenario_hits
+  901-  931 _render_scenarios_view             -> -
+  934-  968 _scenario_entry_resolvable         -> -
+  971-  988 _merge_playbook_angles             -> _load_scenarios
+  991- 1012 _fallback_scenarios                -> _scenario_hits
+ 1015- 1092 _apply_llm_scenarios               -> _fallback_scenarios, _merge_playbook_angles, _scenario_entry_resolvable
+ 1101- 1103 _question_key                      -> -
+ 1106- 1111 _pending_questions                 -> -
+ 1114- 1138 _render_questions_view             -> -
+ 1141- 1194 _apply_llm_questions               -> _pending_questions, _question_key
+ 1197- 1246 _fallback_questions                -> _pending_questions
+ 1249- 1256 _get_sub                           -> -
+ 1259- 1290 _normalize_state                   -> -
+ 1314- 1331 _extract_literal_tokens            -> -
+ 1334- 1355 _merge_pending_verifications       -> -
+ 1358- 1373 _consume_pending_verifications     -> -
+ 1376- 1395 _pending_verification_hint         -> -
+ 1398- 1415 _evidence_gap_hint                 -> -
+ 1418- 1429 _merge_evidence_gaps               -> -
+ 1432- 1446 _advance_evidence_gaps             -> -
+ 1449- 1461 _update_suspected_streak           -> -
+ 1464- 1466 _stall_suppressed_by_suspected     -> -
+ 1487- 1508 _url_grammar                       -> -
+ 1511- 1522 _task_urls                         -> -
+ 1525- 1534 _result_http_pairs                 -> -
+ 1537- 1546 _result_text                       -> -
+ 1552- 1555 _goal_target_url                   -> -
+ 1558- 1607 _surface_from_result               -> -
+ 1610- 1624 _surface_merge_results             -> _surface_from_result
+ 1638- 1648 _plan_pending_cases                -> -
+ 1651- 1655 _scenarios_open                    -> -
+ 1658- 1685 _coverage_stop_reason              -> _dir_code, _pending_questions, _scenarios_open
+ 1702- 1713 _iter_result_strings               -> -
+ 1716- 1733 _artifact_output_texts             -> _iter_result_strings
+ 1736- 1768 _find_goal_artifact                -> _artifact_output_texts
+ 1771- 1813 _update_route_stats                -> _result_http_pairs, _result_text, _task_urls, _url_grammar
+ 1816- 1843 _route_grammar_hint                -> -
+ 1846- 1875 _maybe_converge_rounds             -> _plan_pending_cases, _scenarios_open
+ 1878- 1898 _build_identity_task               -> -

@@ -1,0 +1,1 @@
+'NSSCTF{ 内容而非 404/9", "arguments": {"method": "GET", "url": "http://127.0.0.1:28935/index.php?m=user&f=../../flag"}'

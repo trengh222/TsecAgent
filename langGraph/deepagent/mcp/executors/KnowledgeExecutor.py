@@ -42,6 +42,7 @@ class KnowledgeExecutor:
             return self._router
 
         from deepagent.knowledge.router import KnowledgeRouter
+        from deepagent.knowledge.paths import default_chroma_path
         from deepagent.knowledge.viking import VikingKnowledgeBackend
 
         # Viking 后端（可选）
@@ -55,7 +56,8 @@ class KnowledgeExecutor:
                 logger.warning("viking_init_failed_fallback_chroma")
                 viking = None
 
-        chroma_path = self.config.get("chroma_path") or os.getenv("CHROMA_PATH", "./data/chroma")
+        # L6：三处默认路径原本各不相同且相对 CWD，统一走 default_chroma_path()
+        chroma_path = self.config.get("chroma_path") or default_chroma_path()
         embedding_model = self.config.get("embedding_model", "default")
 
         # 确保 chroma 路径存在
@@ -95,14 +97,28 @@ class KnowledgeExecutor:
         """
         try:
             router = self._get_router()
-            results = await self._run_sync(router.search, query, category, limit)
-            return {
+            # 显式工具调用放宽阈值：Embedding 是英文模型，中文查询相似度天然偏低，
+            # 这里让 Agent 拿到候选自行判断，而不是直接回空。
+            results = await self._run_sync(router.search, query, category, limit, 0.05)
+            status = getattr(router, "last_status", {}) or {}
+            payload = {
                 "success": True,
                 "query": query,
                 "category": category,
                 "count": len(results),
                 "results": results,
             }
+            # 中文 query 会被确定性地改写成英文再检索，把改写结果告诉 Agent，
+            # 便于它下一轮直接用英文关键词重查（而不是以为库里没有这条知识）。
+            rewritten = getattr(router, "last_query_rewrite", "") or ""
+            if rewritten:
+                payload["rewritten_query"] = rewritten
+            # 降级必须可见：否则 Agent 会把"知识库坏了"当成"世界上没有这条知识"
+            if status.get("degraded"):
+                payload["degraded"] = status["degraded"]
+            if status.get("empty"):
+                payload["empty_categories"] = status["empty"]
+            return payload
         except Exception as e:
             logger.error("knowledge_search_failed", query=query, error=str(e))
             return {"success": False, "error": str(e), "results": [], "count": 0}

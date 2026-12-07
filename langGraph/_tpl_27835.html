@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang='zh-cn'>
+<head profile="http://www.w3.org/2005/10/profile">
+  <meta charset="utf-8">
+  <meta http-equiv="X-UA-Compatible" content="IE=edge">
+  <meta http-equiv="Cache-Control"  content="no-transform">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>主题 - 蝉知企业门户</title>
+<meta name="keywords" content="企业门户系统 企业建站系统 开源CMS">
+<meta name="description" content="蝉知门户系统（chanzhiEPS）是一款开源免费的企业门户系统，企业建站系统，php开源CMS系统。它专为企业营销设计，功能专业全面，内置了文章发布、会员管理、论坛评论、产品展示、在线销售、客服跟踪等功能。以LGPL协议发布，真开源，真免费。注重SEO，注重营销，支持移动设备。界面简洁大方，使用简单方便，功能专业强大，是企业建站的首选！同时蝉知系统还内置了微信公众平台功能，一个网站，电脑、手机、微信体验俱佳！">
+<script>var config={"webRoot":"\/","cookieLife":30,"cookiePath":"\/","requestType":"GET","requestFix":"-","moduleVar":"m","methodVar":"f","viewVar":"t","defaultView":"html","themeRoot":"\/theme\/","currentModule":"ui","currentMethod":"settemplate","clientLang":"zh-cn","requiredFields":"","save":"\u4fdd\u5b58","router":"\/admin.php","runMode":"admin","langCode":""}
+</script>
+<link rel='stylesheet' href='/theme/default/default/chanzhi.all.admin.css?v=7.7' type='text/css' media='screen'/>
+<script src='/js/chanzhi.all.admin.js?v=7.7' type='text/javascript'></script>
+<style>.export-theme-form {padding-right: 40px;}
+.export-theme-form .table-form {width: 100%;}
+
+.input-group-btn .popover-success {min-width: 130px}
+.colorbox{display:inline-block; width:30px; cursor:pointer;border:4px solid #FFF;}
+dd.selected{border:4px solid #AAA;}
+.industryBox>ul.tree li{display:inline;list-style-type:none;before:none;}
+.industryBox>ul.tree li:before{content:none;}
+
+#themePreviewModal .carousel-inner > .item > img {max-height: none}
+#themePreviewModal .modal-body {padding: 0}
+#themePreviewModal .carousel {margin: 0; border-radius: 0}
+.close-preview-theme {position: fixed; top: 10px; right: 10px; z-index: 2000; color: #fff; background-color: #333; background-color: rgba(0,0,0,0.8); width: 30px; height: 30px; border-radius: 15px; padding: 0; line-height: 30px; text-align: center; opacity: 0.5; display: block}
+.close-preview-theme:hover, .close-preview-theme:focus, .close-preview-theme:active {opacity: 1; color: #fff}
+
+#mainArea {position: relative;}
+
+#mainArea .themes {margin: 0; padding: 10px 5px;}
+#mainArea .themes .col-theme, #mainArea .themes .col-theme {float: left; width:20%; margin-bottom:20px;}
+#mainArea .themes .theme {width: 90%; float: left; cursor: pointer; margin-right: 10px; margin-bottom: 10px; margin-left: 5px; border: 1px solid #ccc; border-radius: 2px; position: relative; opacity: 0.9; overflow: visible;}
+#mainArea  .theme-name {padding: 5px; background-color: #f1f1f1; padding-right: 30px; position: relative; overflow: visible;}
+#mainArea .themes .theme-img {height: 170px; overflow: hidden; opacity: 0.9; position: relative;}
+#mainArea .themes .theme:hover .theme-img {opacity: 1;}
+#mainArea .theme > .btn-custom {position: absolute; display: none; opacity: 0; width: 90px; left: 20px; top: 23px; z-index: 10; color: #fff!important}
+#mainArea .themes .theme.current > .btn-custom {opacity: 1; display: block;}
+#mainArea .themes .theme:hover {border-color: #145ccd; -moz-box-shadow:0px 0px 6px #145ccd; -webkit-box-shadow:0px 0px 6px #145ccd; box-shadow:0px 0px 6px #145ccd;}
+#mainArea .themes .theme.current {border-color: #47A447; -moz-box-shadow:0px 0px 6px #47A447; -webkit-box-shadow:0px 0px 6px #47A447; box-shadow:0px 0px 6px #47A447; opacity: 1}
+#mainArea .themes .theme-img > .theme-info {position: absolute; color: #fff; background-color: #888; position: absolute; border-radius: 12px; line-height: 20px; text-align: center; padding: 2px 10px; right: 8px; top: 8px; font-weight: 200; opacity: 0.9}
+#mainArea .themes .theme:hover .theme-img > .theme-info {opacity: 1}
+#mainArea .themes .theme-name .dropdown {position: absolute; right: 5px; bottom: 4px;}
+#mainArea .theme-price{line-height:30px;padding: 4px 6px 0;}
+#mainArea .theme-price .price {font-size:16px;}
+#mainArea .theme-price .pull-right {margin-right:10px;}
+
+#storeSection .themes {margin: 0; padding: 10px 5px;}
+#storeSection .themes .col-theme, #mainArea .themes .col-theme {float: left; width:20%; margin-bottom:20px;}
+#storeSection .themes .theme {width: 90%; float: left; cursor: pointer; margin-right: 10px; margin-bottom: 10px; margin-left: 5px; border: 1px solid #ccc; border-radius: 2px; position: relative; opacity: 0.9; overflow: visible;}
+#storeSection  .theme-name {padding: 5px; background-color: #f1f1f1; padding-right: 30px; position: relative; overflow: visible;}
+#storeSection .themes .theme-img {height: 170px; overflow: hidden; opacity: 0.9; position: relative;}
+#storeSection .themes .theme:hover .theme-img {opacity: 1;}
+#storeSection .theme > .btn-custom {position: absolute; display: none; opacity: 0; width: 90px; left: 20px; top: 23px; z-index: 10; color: #fff!important}
+#storeSection .themes .theme.current > .btn-custom {opacity: 1; display: block;}
+#storeSection .themes .theme:hover {border-color: #145ccd; -moz-box-shadow:0px 0px 6px #145ccd; -webkit-box-shadow:0px 0px 6px #145ccd; box-shadow:0px 0px 6px #145ccd;}
+#storeSection .themes .theme.current {border-color: #47A447; -moz-box-shadow:0px 0px 6px #47A447; -webkit-box-shadow:0px 0px 6px #47A447; box-shadow:0px 0px 6px #47A447; opacity: 1}
+#storeSection .themes .theme-img > .theme-info {position: absolute; color: #fff; background-color: #888; position: absolute; border-radius: 12px; line-height: 20px; text-align: center; padding: 2px 10px; right: 8px; top: 8px; font-weight: 200; opacity: 0.9}
+#storeSection .themes .theme:hover .theme-img > .theme-info {opacity: 1}
+#storeSection .themes .theme-name .dropdown {position: absolute; right: 5px; bottom: 4px;}
+#storeSection .theme-price{line-height:30px;padding: 4px 6px 0;}
+#storeSection .theme-price .price {font-size:16px;}
+#storeSection .theme-price .pull-right {margin-right:10px;}
+
+.pager {margin: 0 5px 5px 0}
+
+body > .navbar-nav {position: absolute; right: 0; top: 0; z-index: 10;}#internalSection {padding: 0; margin: 0 -15px; position: relative;}
+#internalSection > .actions {position: absolute; right: 15px; top: -50px;}
+.themes .col-theme {float: left; width:25%; padding: 0 15px;}
+.themes .theme {cursor: pointer; margin:0 auto 20px; border: 1px solid #ccc; border-radius: 2px; min-width: 200px; position: relative; opacity: 0.9; overflow: hidden; background: #fff;}
+.themes .theme-name {padding: 9px 70px 7px 10px; font-weight: bold;}
+.themes .theme > .actions {position: absolute; bottom: 6px; right: 6px}
+.themes .theme > .actions .btn-custom {display: none;}
+.themes .theme.current > .actions .btn-custom {display: inline-block;}
+.themes .theme-img {height: 170px; overflow: hidden; opacity: 0.9; border-bottom: 1px solid #ddd;}
+.themes .theme:hover .theme-img {opacity: 1;}
+.theme > .btn-custom {position: absolute; display: none; opacity: 0; width: 90px; left: 20px; top: 23px; z-index: 10; color: #fff!important}
+.themes .theme.current > .btn-custom {opacity: 1; display: block;}
+.themes .theme > .icon {position: absolute; right: 0; top: 0; display: none; z-index: 10}
+.themes .theme.current > .icon {position: absolute; right: 0; top: 0; display: block; color: #fff; background: none; width: 0; height: 0; border: 20px solid #229F24; border-left-color: transparent; border-bottom-color: transparent;}
+.themes .theme.current > .icon:before {position: absolute; right: -15px; top: -15px}
+.themes .theme:hover {border-color: #145ccd; -moz-box-shadow:0px 0px 6px #145ccd; -webkit-box-shadow:0px 0px 6px #145ccd; box-shadow:0px 0px 6px #145ccd;}
+.themes .theme.current {border-color: #47A447; -moz-box-shadow:0px 0px 6px #47A447; -webkit-box-shadow:0px 0px 6px #47A447; box-shadow:0px 0px 6px #47A447; opacity: 1}
+
+#mainHeader > .actions {width: 200px;}
+#packageSection {min-height: 60px; position: relative;}
+#packageSectionActions {position: absolute; top: -50px; right: 0;}
+
+#mainArea {position: relative; padding: 0;}
+#mainArea .card {background: #fff; height: 100px;}
+#mainArea .card-heading > h5 {margin: 0;}
+#mainArea .pager {margin: 0 5px 0 0}
+
+#industryBox #theme-all{padding-left:22px;}
+
+.modal-theme-preview {position: fixed!important; top: 0!important; right: 0!important; bottom: 0!important; left: 0!important; margin: 0!important; }
+.modal-theme-preview .panel {border: none; border-radius: 0; margin: 0; position: absolute; top: 0; left: 0; right: 0; bottom: 0;}
+.modal-theme-preview .image-box {position: absolute; top: 41px; left: 0; right: 0; bottom: 0; overflow-y: auto;}
+.modal-theme-preview .modal-body {position: static}
+.modal-theme-preview .image-box .next,
+.modal-theme-preview .image-box .prev {position: fixed; left: 0; top: 50%; margin-top: -25px; width: 50px; height: 50px; line-height: 62px; text-align: center; z-index: 1200;  background-color: rgba(0,0,0,.05)}
+.modal-theme-preview .image-box .next {left: auto; right: 0;}
+.modal-theme-preview .image-box .next:hover,
+.modal-theme-preview .image-box .prev:hover,
+.modal-theme-preview .image-box .next:active,
+.modal-theme-preview .image-box .prev:active {background-color: #eee; background-color: rgba(0,0,0,.2); text-decoration: none;}
+#return {position: absolute; top: 4px; right: 10px;}
+#theme-heading > strong {font-weight: bold; font-size: 16px; margin-right: 10px; display: inline-block;}
+#theme-heading > span {display: inline-block;}
+#theme-heading > span > a {display: block; padding: 0 2px; color: #666;}
+#theme-heading > span.active > a,
+#theme-heading > span > a:hover {color: #347aeb; text-decoration: none}
+#theme-heading > span.active > a {color: #333; font-weight: bold;}
+
+.messagers-holder{position: fixed; z-index: 99999; padding: 10px; pointer-events: none;}
+.messagers-holder.top{top: 0; left: 0; right: 0;}
+.messagers-holder.top .messager{position: static; display: table; margin: 10px auto; overflow: hidden;}
+
+.panel{margin:0 40px;}
+.panel .panel-heading{background-color:#fff;border-bottom: 2px solid #efefef; width: 98%; margin-left: 10px;margin-top:5px;padding: 8px 0px;}
+.panel .panel-heading a{text-decoration: none;font-size:16px;color:#000;}
+.panel .panel-heading .radius-btn{border:1px solid #ccc;border-radius:8px}
+.panel .panel-heading .active a{border-bottom:2px solid #000 !important}
+.panel .panel-heading li:hover a{border-bottom:2px solid #000}
+.panel .panel-heading a:last-child{margin-left:10px}
+
+.input-control{position: relative;}
+.input-control.has-icon-right > .form-control{padding-right: 30px;}
+.input-control.has-icon-left > .form-control{padding-left: 30px;}
+.search-box-circle .input-control-icon-left, .search-box-circle .input-control-icon-right, .search-box-circle > .form-control{border-radius: 16px;}
+.input-control-icon-left, .input-control-label-left{left: 1px;}
+.input-control-icon-right, .input-control-label-right{right: 1px;}
+.input-control-icon-left, .input-control-icon-right{width: 30px; text-align: center;}
+.input-control-icon-left, .input-control-icon-right, .input-control-label-left, .input-control-label-right{position: absolute; top: 1px; z-index: 5; height: 30px; line-height: 30px; opacity: .5;}
+input:placeholder-shown + .search-clear-btn, input:placeholder-shown + .search-icon + .search-clear-btn{opacity: 0!important;}
+
+</style><link rel='icon' href='/favicon.ico' type='image/x-icon' />
+<link rel='shortcut icon' href='/favicon.ico' type='image/x-icon' />
+<link href='/admin.php?m=rss&f=index&t=xml' title='蝉知企业门户' type='application/rss+xml' rel='alternate' />  <!--[if lt IE 9]>
+  <script src='/js/chanzhi.all.ie8.js?v=7.7' type='text/javascript'></script>
+  <![endif]-->
+  <!--[if lt IE 10]>
+  <script src='/js/chanzhi.all.ie9.js?v=7.7' type='text/javascript'></script>
+  <![endif]-->
+  <script>if(typeof(v) != "object") v = {};v.lang = {"confirmDelete":"\u60a8\u786e\u5b9a\u8981\u6267\u884c\u5220\u9664\u64cd\u4f5c\u5417\uff1f","deleteing":"\u5220\u9664\u4e2d","doing":"\u5904\u7406\u4e2d","loading":"\u52a0\u8f7d\u4e2d","updating":"\u66f4\u65b0\u4e2d...","timeout":"\u7f51\u7edc\u8d85\u65f6,\u8bf7\u91cd\u8bd5","errorThrown":"<h4>\u6267\u884c\u51fa\u9519\uff1a<\/h4>","continueShopping":"\u7ee7\u7eed\u8d2d\u7269","required":"\u5fc5\u586b","back":"\u8fd4\u56de","continue":"\u7ee7\u7eed","bindWechatTip":"\u53d1\u5e16\u529f\u80fd\u8bbe\u7f6e\u4e86\u7ed1\u5b9a\u5fae\u4fe1\u7684\u9650\u5236\uff0c\u8bf7\u5148\u7ed1\u5b9a\u5fae\u4fe1\u4f1a\u5458\u3002","importTip":"\u53ea\u5bfc\u5165\u4e3b\u9898\u7684\u98ce\u683c\u548c\u6837\u5f0f","fullImportTip":"\u5c06\u4f1a\u5bfc\u5165\u6d4b\u8bd5\u6570\u636e\u4ee5\u53ca\u66ff\u6362\u7ad9\u70b9\u6587\u7ae0\u3001\u4ea7\u54c1\u7b49\u6570\u636e"};</script>
+</head>
+<body>
+<nav id='primaryNavbar'>
+  <ul class='nav nav-stacked'>
+  <li class='' data-id='home'><a data-toggle='tooltip' href='/admin.php?m=admin&f=index'>蝉知</a></li><li class='' data-id='content'><a data-toggle='tooltip' href='/admin.php?m=article&f=admin&type=article'>内容</a></li><li class='' data-id='shop'><a data-toggle='tooltip' href='/admin.php?m=order&f=admin'>商城</a></li><li class='' data-id='user'><a data-toggle='tooltip' href='/admin.php?m=user&f=admin'>会员</a></li><li class='' data-id='promote'><a data-toggle='tooltip' href='/admin.php?m=tag&f=admin'>推广</a></li><li class='design' data-id='design'><a data-toggle='tooltip' href='/admin.php?m=ui&f=settemplate'>设计</a><ul class='nav nav-sub'><li class='active'><a href='/admin.php?m=ui&f=settemplate' class=active>主题</a>
+</li><li class='active'><a href='/admin.php?m=block&f=admin' class=>区块</a>
+</li><li class='active'><a href='/admin.php?m=nav&f=admin' class=>导航</a>
+</li><li class='active'><a href='/admin.php?m=ui&f=component' class=>组件</a>
+</li><li class='active'><a href='/admin.php?m=ui&f=editTemplate' class=>高级</a>
+</li><li class='active'><a href='/admin.php?m=ui&f=others' class=>设置</a>
+</li></ul></li><li class='' data-id='open'><a data-toggle='tooltip' href='/admin.php?m=package&f=browse'>平台</a></li><li class='' data-id='setting'><a data-toggle='tooltip' href='/admin.php?m=site&f=setbasic'>设置</a></li>  </ul>
+  <ul class="nav nav-stacked fixed-bottom"><li data-toggle="tooltip" title="admin" data-id="profile" class="dropdown"><a href="#" class="dropdown-toggle" data-toggle="dropdown"><i class="icon icon-user icon-2x"></i><span class="text-username"> admin <b class="caret"></b></span></a><ul class="dropdown-menu"><li class="heading"><i class="icon icon-user icon-large"></i><strong> admin</strong></li><li class="divider"></li><li><a href='/admin.php?m=user&f=setPassword' data-toggle='modal'>修改密码</a>
+</li><li><a href='/admin.php?m=user&f=setEmail' data-toggle='modal'>邮箱设置</a>
+</li><li><a href='/admin.php?m=user&f=setSecurity' data-toggle='modal'>密保问题</a>
+</li><li><a href='/admin.php?m=misc&f=about' data-toggle='modal'>关于蝉知</a>
+</li><li><a href='/admin.php?m=misc&f=thanks' data-toggle='modal'>致谢</a>
+</li><li><a href='/admin.php?m=user&f=logout' >退出</a>
+</li></ul></li></ul></nav>
+<style> body{ padding-top: 20px !important;} </style>
+<ul class='nav navbar-nav navbar-right' id='mainNavbar'>
+  <li><a href='/' target='_blank' class='navbar-link'><i class="icon-home icon-large"></i> 前台</a>
+</li>
+  <li class='dropdown'><a href='###' class='dropdown-toggle' data-toggle='dropdown'><i class='icon-globe icon-large'></i> &nbsp;简体<span class='caret'></span></a>
+<ul class='dropdown-menu' style='min-width:60px; width: 86px'>
+  <li><a href='/admin.php?m=admin&f=switchLang&lang=zh-tw' data-toggle='tooltip' data-placement='left' data-original-title='切换到繁体中文站点'>繁體</a>
+</li><li><a href='/admin.php?m=admin&f=switchLang&lang=en' data-toggle='tooltip' data-placement='left' data-original-title='切换到英文站点'>English</a>
+</li></ul>
+</li>
+</ul>
+<div class="clearfix row-main">
+                    <script>v.custom = "\u81ea\u5b9a\u4e49";</script>
+<div id='mainMenu'>
+  <div class='container'>
+    <ul class='nav nav-underline' id='navMenu'>
+      <li class='active'><a href='/admin.php?m=ui&f=setTemplate' >我的主题</a>
+</li>
+      <li><a href='/admin.php?m=ui&f=themestore' >主题市场</a>
+</li>
+    </ul>
+    <ul class='nav nav-pills' id='deviceMenu'>
+      <li class='active'><a href='/admin.php?m=ui&f=setDevice&device=desktop' ><i class="icon icon-desktop"></i> 桌面</a>
+</li>
+      <li><a href='/admin.php?m=ui&f=setDevice&device=mobile' ><i class="icon icon-tablet"></i> 移动</a>
+</li>
+    </ul>
+  </div>
+</div>
+<div id='main' class='container'>
+  <div id='mainHeader'>
+    <ul class='nav nav-dots pull-left' id='typeNav'>
+      <li data-type='internal' class='active'><a href='#internalSection' data-toggle='tab' class='active'>已安装主题</a>
+</li>
+            <li data-type='internal'><a href='#packageSection' data-toggle='tab'>导入主题</a>
+</li>
+          </ul>
+  </div>
+  <div id='mainContent' class='tab-content'>
+    <section class='cards cards-borderless themes tab-pane active' id='internalSection'>
+      <!--form method='post' class='actions search-form'>
+        <div class='input-control search-box search-box-circle has-icon-left has-icon-right'>
+          <input id='searchTheme' type='search' class='form-control search-input' name='searchTheme' value='' placeholder='搜索已安装主题'>
+          <label for='inputSearchTheme' class='input-control-icon-left search-icon'><i class='icon icon-search'></i></label>
+          <a href='javascript:;' class='input-control-icon-right search-clear-btn'><i class='icon icon-remove'></i></a>
+        </div>
+      </form -->
+                              <div class='col-lg-1_5 col-md-3 col-sm-6'>
+        <div class='card theme current' data-url='/admin.php?m=ui&f=setTemplate&template=default&theme=default&custom=1'>
+          <i class='icon-ok icon'></i>
+          <a href='/admin.php?m=ui&f=setTemplate&template=default&theme=default&custom=1' class='media-wrapper theme-img' data-url=/admin.php?m=ui&f=setTemplate&template=default&theme=default&custom=1><img src='/theme/default/default/preview.png'  />
+</a>
+          <div class='theme-name text-ellipsis'>
+            默认          </div>
+          <div class='actions'>
+            <a href='/admin.php?m=visual&f=design' class="btn btn-success btn-mini btn-custom"><i class="icon icon-cog"> </i>自定义</a>
+                      </div>
+        </div>
+      </div>
+                              <div class='col-lg-1_5 col-md-3 col-sm-6'>
+        <div class='card theme ' data-url='/admin.php?m=ui&f=setTemplate&template=default&theme=tartan&custom=1'>
+          <i class='icon-ok icon'></i>
+          <a href='/admin.php?m=ui&f=setTemplate&template=default&theme=tartan&custom=1' class='media-wrapper theme-img' data-url=/admin.php?m=ui&f=setTemplate&template=default&theme=tartan&custom=1><img src='/theme/default/tartan/preview.png'  />
+</a>
+          <div class='theme-name text-ellipsis'>
+            蝉之格          </div>
+          <div class='actions'>
+            <a href='/admin.php?m=visual&f=design' class="btn btn-success btn-mini btn-custom"><i class="icon icon-cog"> </i>自定义</a>
+                      </div>
+        </div>
+      </div>
+                              <div class='col-lg-1_5 col-md-3 col-sm-6'>
+        <div class='card theme ' data-url='/admin.php?m=ui&f=setTemplate&template=default&theme=clean&custom=1'>
+          <i class='icon-ok icon'></i>
+          <a href='/admin.php?m=ui&f=setTemplate&template=default&theme=clean&custom=1' class='media-wrapper theme-img' data-url=/admin.php?m=ui&f=setTemplate&template=default&theme=clean&custom=1><img src='/theme/default/clean/preview.png'  />
+</a>
+          <div class='theme-name text-ellipsis'>
+            清晰          </div>
+          <div class='actions'>
+            <a href='/admin.php?m=visual&f=design' class="btn btn-success btn-mini btn-custom"><i class="icon icon-cog"> </i>自定义</a>
+                      </div>
+        </div>
+      </div>
+                              <div class='col-lg-1_5 col-md-3 col-sm-6'>
+        <div class='card theme ' data-url='/admin.php?m=ui&f=setTemplate&template=default&theme=wide&custom=1'>
+          <i class='icon-ok icon'></i>
+          <a href='/admin.php?m=ui&f=setTemplate&template=default&theme=wide&custom=1' class='media-wrapper theme-img' data-url=/admin.php?m=ui&f=setTemplate&template=default&theme=wide&custom=1><img src='/theme/default/wide/preview.png'  />
+</a>
+          <div class='theme-name text-ellipsis'>
+            宽屏          </div>
+          <div class='actions'>
+            <a href='/admin.php?m=visual&f=design' class="btn btn-success btn-mini btn-custom"><i class="icon icon-cog"> </i>自定义</a>
+                      </div>
+        </div>
+      </div>
+                              <div class='col-lg-1_5 col-md-3 col-sm-6'>
+        <div class='card theme ' data-url='/admin.php?m=ui&f=setTemplate&template=default&theme=blank&custom=1'>
+          <i class='icon-ok icon'></i>
+          <a href='/admin.php?m=ui&f=setTemplate&template=default&theme=blank&custom=1' class='media-wrapper theme-img' data-url=/admin.php?m=ui&f=setTemplate&template=default&theme=blank&custom=1><img src='/theme/default/blank/preview.png'  />
+</a>
+          <div class='theme-name text-ellipsis'>
+            空白          </div>
+          <div class='actions'>
+            <a href='/admin.php?m=visual&f=design' class="btn btn-success btn-mini btn-custom"><i class="icon icon-cog"> </i>自定义</a>
+                      </div>
+        </div>
+      </div>
+          </section>
+        <section class='tab-pane' id='packageSection'>
+      <div class='text-center text-muted load-icon' style='padding: 50px'><i class='icon icon-2x icon-spinner icon-spin'></i></div>
+    </section>
+      </div>
+</div>
+</div></div>
+
+<nav class="navbar navbar-default navbar-fixed-bottom hidden-sm hidden-xs" role="navigation">
+  <ul class='breadcrumb pull-left' id='positionBar'>
+    <li><a href='/admin.php?m=admin&f=index' >蝉知</a>
+</li>
+  </ul>
+  <div id='powerby'>
+        <a href='http://www.chanzhi.org/?v=7.7' target='_blank' title='开源 cms — 首选蝉知建站系统'><span class='icon-chanzhi'></span> <span class='name'>蝉知</span>7.7</a>    
+  </div>
+</nav>
+
+<script>$(function()
+{
+});
+$(document).ready(function()
+{
+    var loadStoreContent = function(url)
+    {
+        $('#storeSection').load(url + ' #mainArea', function()
+        {
+            $('#industryBox > .tree > li > a[href*="&param=' + $('#storeThemes').data('param') + '"]').parent().addClass('active');
+        });
+    }
+
+    var loadPackageContent = function(url)
+    {
+        $('#packageSection').load(url);
+    }
+
+    var storeContentLoaded   = false;
+    var packageContentLoaded = false;
+    var $loader = $('#storeSection > .load-icon').clone();
+    $('#typeNav > li > a[href="#storeSection"]').on('shown.zui.tab', function(e)
+    {
+        if(!storeContentLoaded)
+        {
+            loadStoreContent(createLink('ui', 'themestore'));
+            storeContentLoaded = true;
+        }
+    });
+
+    $('#typeNav > li > a[href="#packageSection"]').on('shown.zui.tab', function(e)
+    {
+        if(!packageContentLoaded)
+        {
+            loadPackageContent(createLink('ui', 'browsetheme'));
+            packageContentLoaded = true;
+        }
+    });
+
+    $('#storeSection').on('click', '#industryBox a', function(e)
+    {
+        $('#storeSection').empty().append($loader);
+        e.preventDefault();
+        loadStoreContent($(this).attr('href'));
+    });
+
+    $('.theme').on('click', '.theme-img', function(e)
+    {
+        e.preventDefault();
+        var $this = $(this).closest('.theme');
+        if($this.hasClass('current')) return;
+
+        $.getJSON($this.data('url'), function(response)
+        {
+            if(response.result == 'success')
+            {
+                $.zui.messager.show(response.message, {type: 'success', placement: 'top', time: 2000});
+
+                var $themes = $this.closest('.themes');
+                $themes.attr('data-theme', $this.data('theme'))
+                       .find('.theme.current').removeClass('current');
+                $this.addClass('current');
+
+                var $menu = $('#menu');
+                $menu.find('.menu-theme-img').attr('src', $this.find('.theme-img img').attr('src'));
+                $menu.find('.menu-theme-name').text($this.find('.theme-name').text());
+            }
+            else
+            {
+                bootbox.alert(response.message);
+            }
+        });
+    });
+
+    $('.search-box .search-clear-btn').click(function()
+    {
+        $(this).parent('.search-box').find('.search-input').val('');
+    })
+
+    $('.search-box .search-icon').click(function()
+    {
+        $('.search-form').submit();
+    })
+});
+
+</script>
+</body>
+</html>

@@ -1,0 +1,184 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "baseline1",
+    "repeat": 2,
+    "started": "2026-11-29T22:36:23"
+  },
+  "runs": [
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-27143",
+      "ok": false,
+      "detail": "flag=Y stop=no_finding≠goal_achieved",
+      "stop_reason": "no_finding",
+      "artifact": "",
+      "report_len": 5354,
+      "duration": 75.8,
+      "rounds": 3,
+      "questions": 0,
+      "question_kinds": [],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "execute_shell",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "known_chain"
+      ],
+      "tool_calls": 224,
+      "tokens": {
+        "in": 52713,
+        "out": 14627,
+        "cache": 18944
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 3,
+          "in": 39961,
+          "out": 7194,
+          "cache": 15872,
+          "chars": 85159
+        },
+        "reflector": {
+          "calls": 3,
+          "in": 8219,
+          "out": 3922,
+          "cache": 3072,
+          "chars": 19347
+        },
+        "ste": {
+          "calls": 3,
+          "in": 1197,
+          "out": 742,
+          "cache": 0,
+          "chars": 2912
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 3228,
+          "out": 2768,
+          "cache": 0,
+          "chars": 6198
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        }
+      },
+      "events": {
+        "cred_spray_found": 2,
+        "auth_session_from_cred_spray": 1,
+        "post_login_enum_fetched": 1,
+        "questions_suppressed_after_cred_hit": 2,
+        "rounds_converged": 1,
+        "duplicate_task_skipped": 3
+      },
+      "interrupted": ""
+    },
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-3002",
+      "ok": false,
+      "detail": "flag=N stop=rounds_exhausted≠goal_achieved",
+      "stop_reason": "rounds_exhausted",
+      "artifact": "",
+      "report_len": 6592,
+      "duration": 80.3,
+      "rounds": 3,
+      "questions": 0,
+      "question_kinds": [],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "framework_probe",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "known_chain"
+      ],
+      "tool_calls": 219,
+      "tokens": {
+        "in": 56864,
+        "out": 15094,
+        "cache": 25088
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 3,
+          "in": 39610,
+          "out": 6580,
+          "cache": 21888,
+          "chars": 84207
+        },
+        "reflector": {
+          "calls": 3,
+          "in": 8164,
+          "out": 4210,
+          "cache": 3072,
+          "chars": 19292
+        },
+        "ste": {
+          "calls": 3,
+          "in": 1197,
+          "out": 711,
+          "cache": 128,
+          "chars": 2912
+        },
+        "refuter": {
+          "calls": 1,
+          "in": 4922,
+          "out": 314,
+          "cache": 0,
+          "chars": 11697
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 2863,
+          "out": 3278,
+          "cache": 0,
+          "chars": 5619
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "cred_spray_found": 2,
+        "auth_session_from_cred_spray": 1,
+        "post_login_enum_fetched": 1,
+        "questions_suppressed_after_cred_hit": 2,
+        "duplicate_task_skipped": 1
+      },
+      "interrupted": ""
+    }
+  ],
+  "summary": {
+    "chanzhi-28935": {
+      "runs": 2,
+      "pass": 0,
+      "pass_rate": 0.0,
+      "median_duration": 78.05,
+      "median_rounds": 3.0,
+      "median_tokens_in": 54788.5,
+      "median_tokens_out": 14860.5,
+      "median_cache_hit": 22016.0,
+      "avg_questions": 0.0,
+      "stops": [
+        "no_finding",
+        "rounds_exhausted"
+      ]
+    }
+  }
+}

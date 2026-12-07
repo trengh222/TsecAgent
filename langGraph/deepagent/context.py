@@ -21,6 +21,11 @@ class STEExperience(BaseModel):
 class PlannerContext(BaseModel):
     model_config = ConfigDict(arbitrary_types_allowed=True)
 
+    # Strix P0：五态覆盖账本 / 预算计数 / 运行起点（executor 与 planner 共用）
+    coverage_states: Dict[str, Any] = Field(default_factory=dict)
+    budget_used: Dict[str, Any] = Field(default_factory=dict)
+    run_started_at: float = 0.0
+
     planning_history: List[Dict[str, Any]] = Field(default_factory=list)
     rejected_strategies: Dict[str, str] = Field(default_factory=dict)
     long_term_goals: List[str] = Field(default_factory=list)
@@ -36,12 +41,137 @@ class PlannerContext(BaseModel):
     top10_queue: List[str] = Field(default_factory=list)   # 待测方向（按优先级排列）
     confirmed_vulns: List[Dict[str, Any]] = Field(default_factory=list)   # 已确认漏洞（有确定性证据）
     suspected_vulns: List[Dict[str, Any]] = Field(default_factory=list)   # 疑似漏洞（证据不足，不上报）
+    findings: List[Dict[str, Any]] = Field(default_factory=list)   # Finding schema（Layer 3，含证据卡/置信度）
 
     # 已完成的方向（confirmed 后标记为完成，自动推进到下一个方向）
     completed_directions: List[str] = Field(default_factory=list)
 
     # 当前方向的已尝试 payload 记录（避免重复，供 LLM 参考）
     tried_payloads: List[str] = Field(default_factory=list)   # 已尝试的 payload 摘要
+
+    # ── 「引用即验证」待闭环清单 ──────────────────────────────────
+    # 反思里写下的字面值（表单预填 value / token / 验证码等）是真实从目标
+    # 读到的证据，必须下一轮原样重放一次；没用掉就换方向等于把发现丢掉。
+    # 每项: {"token": 字面值, "kind": form_value|token, "round": 登记轮次,
+    #        "focus": 当时方向, "tries": 已错过的轮数（≥2 自动放弃）}
+    pending_verifications: List[Dict[str, Any]] = Field(default_factory=list)
+
+    # 每个方向连续 suspected 的轮数：第一次 suspected 不推进停滞计数，
+    # 给同一发现留第二轮闭环机会（否则刚看到证据就被 pivot 推走）
+    suspected_streak: Dict[str, int] = Field(default_factory=dict)
+
+    # ── 证伪第三态（INCONCLUSIVE）的补证缺口 ──────────────────────
+    # 证伪者判"证据链缺环"时（输出被截断 / 缺无 Cookie 基线 / 缺响应体），
+    # 这里记下"缺什么"，下一轮 Planner 必须排任务补上，而不是把这个方向丢掉。
+    # 每项: {"note": 缺什么, "focus": 方向, "round": 登记轮次, "tries": 已错过轮数}
+    evidence_gaps: List[Dict[str, Any]] = Field(default_factory=list)
+
+    # 本会话短期禁用的方向：被 stall/零增益判定后加入，候选池耗尽才解禁。
+    # 没有这一层，force_pivot 就只是日志——Planner 下一轮照样选回同一方向。
+    banned_directions: List[str] = Field(default_factory=list)
+    # 本轮"作战简报"：目标画像 / 能力缺口 / 单一攻击链假设
+    target_brief: Dict[str, Any] = Field(default_factory=dict)
+    # 确定性测绘结论（prescan 产出的入口/表单/指纹/软404基线），thinking 之前注入
+    surface_inventory: str = ""
+
+    # ── 攻击面事实层 + LLM 解释层（方案 v2，附录 C）──────────────────
+    # surface: 服务端归一的事实（routes/forms/params/tech/soft404），
+    #          结构见 deepagent/surface_facts.py；场景与链必须引用这里的路由。
+    surface: Dict[str, Any] = Field(default_factory=dict)
+    # scenarios: Planner(LLM) 产出的场景标签，服务端校验后落库。
+    # 每项: {"name", "status": observed|testing|tested|blocked|out_of_scope,
+    #        "entries": [/path...], "angles": [...], "evidence": [...],
+    #        "confidence": low|medium|high, "source": llm|fallback}
+    scenarios: List[Dict[str, Any]] = Field(default_factory=list)
+    scenario_stats: Dict[str, int] = Field(
+        default_factory=lambda: {"llm": 0, "fallback": 0, "downgraded": 0}
+    )
+    # chains: LLM 维护的结构化利用链（校验/合并逻辑见 deepagent/chain.py）
+    chains: List[Dict[str, Any]] = Field(default_factory=list)
+    # 停止原因：coverage_complete | blocked_by_user | rounds_exhausted | goal_achieved
+    stop_reason: str = ""
+    # 是否继续下一轮（planner 在硬门禁命中时置 False；reflector 也会写同名状态）
+    should_continue: bool = True
+    # 目标物（flag/凭证/webshell 等"打通即达成"的实物）机器实证：
+    # 只要某轮工具原始输出里出现了 flag 形态的串，就记在这里，报告据此写"已拿到"，
+    # 路由据此直接收尾——不能把"有没有打通"交给 LLM 判（2026-11-26 实测：工具已
+    # 读到 NSSCTF{...}，reflector 仍判 no_finding、stop_reason 落到 blocked_by_user）。
+    # 结构: {"token": "NSSCTF{...}", "tool": "http_request", "url": "...",
+    #        "round": 3, "excerpt": "...原文片段..."}
+    goal_artifact: Dict[str, Any] = Field(default_factory=dict)
+    auth_session: str = ""
+    forced_surface: bool = False
+    # 卡点提问（P1 ask_user 机制；P0 先落数据，便于报告与前端复用）
+    user_questions: List[Dict[str, Any]] = Field(default_factory=list)
+    user_answers: List[Dict[str, Any]] = Field(default_factory=list)
+    # 卡点登记（P0 卡点隔离）：一个"等用户回答"的卡点只挂住对应用例/场景，
+    # 其余用例继续跑；用户回答经 steering 回来时由 _resolve_blockers 只解锁这一条。
+    # 每项: {"id", "question_id", "case_id", "direction", "scenario", "desc",
+    #        "round", "status": open|resolved, "resolved_round", "answer"}
+    question_blockers: List[Dict[str, Any]] = Field(default_factory=list)
+    # 已到手的账密（弱口令命中后由服务端登记，后续轮直接复用，不再重复爆破）
+    # 每项: {"user", "pass", "url", "session", "round"}
+    credentials: List[Dict[str, Any]] = Field(default_factory=list)
+    # 停滞收敛（5.3）：连续多轮"没有新证据"且不存在待用户回答的卡点时，
+    # 把剩余轮次跑完只是重复空转（每轮 planner+reflector ≈1.5–2 万 token）。
+    # converged 由 _maybe_converge_rounds 置位，_should_continue 据此确定性收尾。
+    converged: bool = False
+    # 有卡点问题在等用户回答：本次运行挂起，回答后从该链的 blocked_at 继续
+    suspended: bool = False
+    converge_note: str = ""
+    # ── 本轮焦点（服务端从利用链推导，见 focus.py）────────────────────
+    focus: Dict[str, Any] = Field(default_factory=dict)   # {chain_id,next_node,...}
+    focus_tried: List[str] = Field(default_factory=list)  # 已试过的焦点节点 key
+    # 链级预算：每条链已经占用过多少轮"焦点"（超过 CHAIN_ROUND_BUDGET 就降权，
+    # 让位给别的链；只降权不硬禁，避免唯一的链被冻死）
+    chain_rounds: Dict[str, int] = Field(default_factory=dict)
+    # 焦点链的"卡住"历史：每轮追加 "chain_id|blocked_at"，用于判定
+    # "同一链同一卡点连续 N 轮没推进" → 强制换链（2026-12-03 线上实测：
+    # blocked_at=后台会话 连挂 5 轮，链级预算早超了仍在打同一条）。
+    focus_history: List[str] = Field(default_factory=list)
+    # 弱口令因时间预算被截断（未命中/未锁定）→ 服务端改为问用户要凭据，
+    # 不再自动追加一轮同样的大字典（2026-12-03 线上实测：两轮各 450 次、共 518 秒）。
+    cred_budget_hit: bool = False
+    cred_budget_asked: bool = False
+    # ── 同轮交互暂停（S5，见 interaction.py）──────────────────────
+    # reflector 判定"要问用户"时不收尾，而是挂起在同一张图里等回答；
+    # pause_state: ""（未发生）/ waiting / resumed / timeout / skip。
+    pause_count: int = 0
+    pause_state: str = ""
+    # ── 知识绑定（known_chain 结果缓存，见 knowledge_binding.py）────
+    known_chains: List[Dict[str, Any]] = Field(default_factory=list)
+    # ── 敏感动作确认（见 consent.py）──────────────────────────────
+    # 键=类别（brute 弱口令 / shell webshell / fuzz 批量请求），
+    # 值={status: approved|limited|denied, cap: 上限, note, qid, round}。
+    # 不在表里的类别一律视为"未批准"：执行前会被摘出本轮并生成确认提问，
+    # 用户回答后才放行（默认先问后做，不再静默爆破）。
+    consents: Dict[str, Dict[str, Any]] = Field(default_factory=dict)
+    # ── 已经问过的问题（跨轮/跨 run 去重）────────────────────────
+    # 2026-12-02 实测：同一件事换个 blocked_at 措辞就会再问一遍，用户只能反复点跳过。
+    # 这里存"问过的文本"，_fallback_questions / consent 生成新问题前会做语义相似度比对。
+    asked_texts: List[str] = Field(default_factory=list)
+
+
+    # ── 路由语法族账本（P0 强制层）───────────────────────────────
+    # 键 = 语法族签名（query:m,c,a / pathinfo:3 / rewrite:2 / plain）
+    # 值 = {"tries": 累计请求数, "ok": 非 404 数}
+    # 同族连续 404 会被判死：进提示词禁止清单，并在执行前直接跳过。
+    route_stats: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+    dead_routes: List[str] = Field(default_factory=list)   # 已判死的语法族
+    seen_urls: List[str] = Field(default_factory=list)     # 已请求过的唯一 URL（增益基线）
+    last_gain: int = 0                                     # 上一轮信息增益
+    zero_gain_streak: int = 0
+    # 连续 no_finding 轮数：用于轮数收敛（默认轮数跑满太贵，目标没料时应早收）
+    no_finding_streak: int = 0
+    # 连续未产出 confirmed 的轮数（suspected/no_finding 都算），用于轮数收敛
+    unproductive_streak: int = 0                              # 连续 0 增益轮数
+
+    # ── skill 手册命中度量（P1）──────────────────────────────────
+    # 服务端每轮把手册块注入 Planner 提示词，但"注入了"不等于"用上了"。
+    # skill_blocks 记录最近一次注入的块 id（文件#块id），skill_stats 累计
+    # injected / used（used = 块首行 payload 原样出现在本轮任务参数里）。
+    skill_blocks: List[str] = Field(default_factory=list)
+    skill_stats: Dict[str, int] = Field(default_factory=lambda: {"injected": 0, "used": 0})
 
     # 目标分析：根据 URL 特征筛选出的适用方向（为空表示全部方向适用）
     applicable_directions: Optional[List[str]] = None
@@ -55,6 +185,12 @@ class PlannerContext(BaseModel):
     #   "counterexamples": ["反例假设（自认安全、待证伪的点）", ...],
     # }
     threat_model: Optional[Dict[str, Any]] = None
+    threat_model_failures: int = 0   # 首轮威胁模型无效的连续次数（Layer 2b 门禁用）
+
+    # ── 链自动推进（P0，Layer 2a）────────────────────────────────
+    # executor 在拿到认证会话后按链的 blocked_at/next 生成的确定性任务；
+    # 下一轮 planner 必须把它们排在最前面（注入后清空，只执行一次）。
+    deterministic_tasks: List[Dict[str, Any]] = Field(default_factory=list)
 
     # ── 计划驱动流程 ──────────────────────────────────────────────
     # 首轮规划确定的总思考轮数（后续轮次按此推进，末轮自动收尾总结）
@@ -64,6 +200,13 @@ class PlannerContext(BaseModel):
     # 利用链进度：跨轮要素沉淀（源码片段/关键接口/序列化点/绕过的正则等），
     # 注入 Planner 提示词让多步利用的下一跳基于已有要素，而非从头重新探测
     chain_notes: List[str] = Field(default_factory=list)
+    # 覆盖账本："path?param" → 已尝试次数；untried_params 由执行历史统计
+    used_route_params: Dict[str, int] = Field(default_factory=dict)
+    shape_stats: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+    untried_params: List[str] = Field(default_factory=list)
+    # 覆盖账本："path?param" → 已尝试次数；untried_params 由执行历史统计
+    used_route_params: Dict[str, int] = Field(default_factory=dict)
+    untried_params: List[str] = Field(default_factory=list)
 
     # ── 组合利用工作记忆（多漏洞联动核心）─────────────────────
     # 攻击资产面板：跨轮累积的结构化资产——已到手的"牌"
@@ -178,3 +321,6 @@ class DeepAgentState(BaseModel):
     veto_triggered: bool = False
     compression_needed: bool = False
     final_report: Optional[str] = None  # 收尾节点生成的总结报告
+    # 收尾形态："full"=完整报告（真的跑完了）；"brief"=对话式小结（还在等用户/没有结论）。
+    # 旧实现无论停在哪儿都生成八节报告，用户看完一轮就要读一篇文档（2026-12-04 反馈）。
+    report_kind: str = "full"

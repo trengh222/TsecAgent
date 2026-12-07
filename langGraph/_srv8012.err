@@ -1,0 +1,60 @@
+INFO:     Started server process [105708]
+INFO:     Waiting for application startup.
+2026-12-03 16:32:02,248 [WARNING] 08:32:02 [warning  ] http_sdk_proxy_unavailable     hint='fallback to direct' proxy=http://127.0.0.1:8080
+2026-12-03 16:32:02,252 [INFO] 08:32:02 [info     ] python_executor_initialized    audit_enabled=True filesystem_enabled=False modules_count=81 network_enabled=True
+2026-12-03 16:32:02,634 [INFO] 08:32:02 [info     ] terminal_executor_ready        mode=powershell
+2026-12-03 16:32:02,634 [INFO] 08:32:02 [info     ] components_initialized
+
+A module that was compiled using NumPy 1.x cannot be run in
+NumPy 2.5.4 as it may crash. To support both 1.x and 2.x
+versions of NumPy, modules must be compiled with NumPy 2.0.
+Some module may need to rebuild instead e.g. with 'pybind11>=2.12'.
+
+If you are a user of the module, the easiest solution will be to
+downgrade to 'numpy<2' or try to upgrade the affected module.
+We expect that some modules will need time to support NumPy 2.
+
+Traceback (most recent call last):  File "C:\Users\杨宇豪\AppData\Local\Programs\Python\Python312\Lib\threading.py", line 1009, in _bootstrap
+    self._bootstrap_inner()
+  File "C:\Users\杨宇豪\AppData\Local\Programs\Python\Python312\Lib\threading.py", line 1052, in _bootstrap_inner
+    self.run()
+  File "C:\Users\杨宇豪\AppData\Local\Programs\Python\Python312\Lib\threading.py", line 989, in run
+    self._target(*self._args, **self._kwargs)
+  File "C:\Users\杨宇豪\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py", line 92, in _worker
+    work_item.run()
+  File "C:\Users\杨宇豪\AppData\Local\Programs\Python\Python312\Lib\concurrent\futures\thread.py", line 58, in run
+    result = self.fn(*self.args, **self.kwargs)
+  File "C:\Users\杨宇豪\Downloads\TsecAgent-yhtt\TsecAgent-yhtt\langGraph\deepagent\capabilities.py", line 112, in probe
+    "knowledge": check_knowledge(),
+  File "C:\Users\杨宇豪\Downloads\TsecAgent-yhtt\TsecAgent-yhtt\langGraph\deepagent\capabilities.py", line 44, in check_knowledge
+    router = KnowledgeRouter()
+  File "C:\Users\杨宇豪\Downloads\TsecAgent-yhtt\TsecAgent-yhtt\langGraph\deepagent\knowledge\router.py", line 252, in __init__
+    self._keyword_only = not _embeddings_usable(embedding_model)
+  File "C:\Users\杨宇豪\Downloads\TsecAgent-yhtt\TsecAgent-yhtt\langGraph\deepagent\knowledge\router.py", line 205, in _embeddings_usable
+    return _onnx_embedding_available()
+  File "C:\Users\杨宇豪\Downloads\TsecAgent-yhtt\TsecAgent-yhtt\langGraph\deepagent\knowledge\router.py", line 196, in _onnx_embedding_available
+    import onnxruntime  # noqa: F401
+  File "C:\Users\杨宇豪\AppData\Local\Programs\Python\Python312\Lib\site-packages\onnxruntime\__init__.py", line 23, in <module>
+    from onnxruntime.capi._pybind_state import ExecutionMode  # noqa: F401
+  File "C:\Users\杨宇豪\AppData\Local\Programs\Python\Python312\Lib\site-packages\onnxruntime\capi\_pybind_state.py", line 32, in <module>
+    from .onnxruntime_pybind11_state import *  # noqa
+Traceback (most recent call last):
+  File "C:\Users\杨宇豪\AppData\Local\Programs\Python\Python312\Lib\site-packages\numpy\core\_multiarray_umath.py", line 46, in __getattr__
+    raise ImportError(msg)
+ImportError: 
+A module that was compiled using NumPy 1.x cannot be run in
+NumPy 2.5.4 as it may crash. To support both 1.x and 2.x
+versions of NumPy, modules must be compiled with NumPy 2.0.
+Some module may need to rebuild instead e.g. with 'pybind11>=2.12'.
+
+If you are a user of the module, the easiest solution will be to
+downgrade to 'numpy<2' or try to upgrade the affected module.
+We expect that some modules will need time to support NumPy 2.
+
+
+2026-12-03 16:32:06,588 [WARNING] 08:32:06 [warning  ] knowledge_embedding_unavailable file=./data/chroma\_keyword_fallback.jsonl mode=keyword_fallback
+2026-12-03 16:32:06,668 [INFO] 08:32:06 [info     ] knowledge_router_initialized   chroma_collections=['experience', 'general', 'task_memory', 'payloads', 'howtohunt', 'wstg', 'hacktricks', 'nuclei'] viking_available=False
+2026-12-03 16:32:06,950 [INFO] 08:32:06 [info     ] capability_report              http=True knowledge=True missing=[] model=deepseek-flash shell=True wordlist=10
+2026-12-03 16:32:06,951 [INFO] 08:32:06 [info     ] deepagent_chat_ready           url=http://localhost:8000
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8012 (Press CTRL+C to quit)

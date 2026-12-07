@@ -64,6 +64,9 @@ class BrowserExecutor:
         self._sessions: Dict[str, BrowserSession] = {}
         self._browser_lock = asyncio.Lock()
         self._session_lock = asyncio.Lock()
+        # L7-3：浏览器会话上限。每个会话是一个独立 context（独立 Cookie/Storage），
+        # 原实现只增不减，长时间跑图会累积几十个 context。
+        self._max_sessions = int(self.config.get("max_sessions") or 6)
         # 确定运行模式
         self._cdp_url: Optional[str] = self.config.get("cdp_url")
         self._operating_mode = "cdp" if self._cdp_url else "playwright"
@@ -119,12 +122,26 @@ class BrowserExecutor:
         async with self._session_lock:
             if session_id not in self._sessions:
                 await self._ensure_browser()
+                # 超限时淘汰最早创建的会话（FIFO 足够：先开的通常先用完）
+                while len(self._sessions) >= self._max_sessions and self._sessions:
+                    oldest = next(iter(self._sessions))
+                    evicted = self._sessions.pop(oldest)
+                    try:
+                        await evicted.context.close()
+                    except Exception as e:  # pragma: no cover - 上下文已崩溃等
+                        logger.warning("browser_session_evict_failed", session_id=oldest, error=str(e))
+                    logger.info("browser_session_evicted", session_id=oldest)
                 context = await self._browser.new_context(
                     viewport={"width": 1280, "height": 720},
                     ignore_https_errors=self.config.get("ignore_https_errors", True),
                     user_agent=self.config.get("user_agent"),
                 )
-                page = await context.new_page()
+                try:
+                    page = await context.new_page()
+                except Exception:
+                    # 建页失败时不要留下孤儿 context
+                    await context.close()
+                    raise
                 self._sessions[session_id] = BrowserSession(context, page)
                 logger.info("browser_session_created", session_id=session_id)
 

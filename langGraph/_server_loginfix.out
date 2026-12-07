@@ -1,0 +1,23 @@
+
+  DeepAgent Chat Server
+  http://127.0.0.1:8012
+
+INFO:     127.0.0.1:62661 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:2577 - "GET /?s=flow1207085825 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:2577 - "GET /static/app.css?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:25770 - "GET /static/js/main.js?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:6235 - "GET /static/js/ws.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:25020 - "GET /static/js/render.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:25020 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:3860 - "GET /?s=flow1207085825 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:3860 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:45946 - "GET /?s=flow1207085825 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:45946 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:35819 - "GET /?s=flow1207085825 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:35819 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:58064 - "GET /?s=flow1207085825 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58064 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:13438 - "GET /?s=flow1207085825 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:13438 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:46951 - "GET /?s=flow1207085825 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:46951 - "GET /favicon.ico HTTP/1.1" 204 No Content

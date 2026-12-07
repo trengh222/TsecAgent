@@ -1,0 +1,121 @@
+﻿---
+700 
+701         # 如果已经有确认的漏洞，调整提示词以加快收敛
+702         additional_guidance = ""
+703         if has_confirmed_vulns:
+704             additional_guidance = """\n注意：已经发现了确认的漏洞，现在应该：\n1. 优先探索其他类型的漏洞（A01-A10的其他方向）\n2. 如果当前方向已确认漏洞，应尽快切换到新方向\n3. 避免在已确认漏洞的方向上进行过多重复测试\n"""
+705 
+706         # ── 证据判据（P1 孤儿挂载）：方法论「2.4 验证利用」讲的是
+707         #    无害验证→最小 payload→逐步升级→证据留存，正好是反思下判定时
+708         #    最缺的东西（比再灌更多技巧更有用）──
+709         lessons_hint = ""
+710         for _lf in _SKILL_REFLECT_FILES:
+711             _got = self._skill_blocks_text(
+712                 _lf, max_blocks=1, max_chars=600, prefer=_SKILL_REFLECT_PREFER,
+713             )
+714             if _got:
+715                 lessons_hint += (
+716                     "\n━━━ 证据判据（方法论·验证利用）：无证据不判 confirmed ━━━\n"
+717                     + _got + "\n"
+718                 )
+719 
+720         prompt = f"""你是一名严谨的渗透测试工程师，深度分析本轮测试结果，提取有价值的发现。\n\n目标: {real_goal}\n执行轮次: {state.execution_round}\n当前漏洞方向: {state.planner.current_vuln_focus or "未指定"}\n已完成方向: {state.planner.completed_directions}\n已停滞方向: {state.planner.stalled_directions}\n已确认漏洞数: {len(state.planner.confirmed_vulns)}\n\n{additional_guidance}\n\n成功({len(success_results)}):\n{json.dumps(_brief(success_results, "output", max_len=3000, max_items=8), ensure_ascii=False, indent=2)}\n\n失败({len(failed_results)}):\n{json.dumps(_brief(failed_results, "error", max_len=800, max_items=8), ensure_ascii=False, indent=2)}\n\n注意：每条结果包含 tool（工具名）、meta（执行时间/状态码/响应长度等诊断信息），请结合这些元数据分析失败原因。\n{lessons_hint}\n\n━━━ 漏洞证据判断标准（严格执行）━━━\nconfirmed（已确认）— 必须同时满足：\n  · 有明确的技术证据（报错含 SQL 关键词 / SLEEP 延迟≥5s / 成功提取数据库数据 /\n    未授权访问到真实敏感内容 / SSRF 收到外联回调 / JWT alg:none 被接受）\n  · 证据与 payload 有直接因果关系，可复现\n\nsuspected（疑似）— 有迹象但缺乏确定性证据：\n  · 响应有差异但未获取实质数据\n  · 存在注入入口但被过滤，尚未成功提取\n  ⚠️ suspected 不算完成，下一轮必须继续深挖获取确定性证据\n\nno_finding — 结果为空、无响应差异、工具失败\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n判断规则：\n1. confirmed 漏洞 → has_new_finding=true，填写 confirmed_vuln 详情\n2. suspected → has_new_finding=false，在 next_direction 中说明需要继续的具体方向，并在 next_payloads 中给出3个具体可执行的 payload 变体\n3. no_finding → has_new_finding=false，next_payloads 给出换方向的思路或下一种注入类型\n4. ⚠️ goal_achieved 触发条件（缺一不可）：\n   - 所有适用方向（A01-A10 中未被预筛排除的不适用方向）均已被思考过\n   - 每个适用方向要么有 confirmed 证据，要么已被确认无漏洞（stalled 或 completed）\n   - 未完成（适用）方向数 = 0\n   - ⛔ 仅找到一个漏洞不能触发 goal_achieved：必须把所有适用方向都覆盖完（confirmed 或 stalled/completed），单点确认不构成测试完成\n5. 【轮数建议】rounds_suggestion 基于本轮进展评估总轮数是否需要调整：\n   - extend：confirmed 漏洞需深挖提取 / 当前方向刚出现有效响应且 pending 用例充足\n   - shrink：连续无发现且被拒策略堆积 / 剩余 pending 均为低价值重复\n   - keep：进展正常，按既定轮数推进\n6. 【组合利用沉淀】资产面板/门槛/下一跳是跨轮组合利用的关键，必须如实填写：\n   - asset_updates：本轮新获得且未来可利用的资产（获取到的源码/接口/参数/凭据/cookie/\n     可用的注入原语/文件读原语/已识别的过滤规则等），desc 一句话说清"这是什么牌"，\n     evidence 必须粘贴结果原文片段（不要复述）\n   - blocker_updates：本轮遇到但未突破的门槛（过滤/权限/二次校验），下一轮必须继续攻\n   - blockers_solved：本轮已突破的门槛（与 blocker_updates 的 desc 对应）\n   - suggested_next_steps：基于已有资产的组合利用下一跳候选（如"用已读到的源码中\n     X 函数的过滤缺陷，构造 Y 绕过读取 flag.php"），供 Planner 优先采纳\n7. 【字面值必须原样重放】若本轮响应/源码里读到了具体字面量（表单 value="…"、\n   token=…、验证码、csrf 值），必须在 summary/key_findings 里保留原文，并在\n   next_payloads 中给出「用该字面值原样提交」的 payload。\n   ⛔ 未用该字面值重放过之前，不允许判 no_finding，只能判 suspected：\n   用自己改写的变体（0000 / 123456 / x）测不通，不等于页面上那个原值不通。\n\n请以 JSON 格式输出:\n{{\n    "summary": "本轮测试摘要（必须含：状态码/响应长度/关键响应片段/延迟时间，不要只写结论）",\n    "goal_achieved": false,\n    "has_new_finding": false,\n    "finding_level": "confirmed | suspected | no_finding",\n    "rounds_suggestion": {{"action": "extend | shrink | keep", "reason": "调整理由（一句话）"}},\n    "confirmed_vuln": {{\n        "vuln_type": "漏洞类型（如 A03-SQL注入）",\n        "proof_brief": "证据一句话（如：SLEEP(5) 触发 5.2s 延迟，确认时间盲注）",\n        "proof_detail": "完整证据（响应片段/报错内容/数据/延迟时间）",\n        "payload": "使用的 payload"\n    }},\n    "key_findings": ["发现要点1（含具体状态码/响应长度/片段）", "要点2"],\n    "next_direction": "下一步方向（suspected时必须说明：哪个参数/位置/注入类型还未测）",\n    "next_payloads": ["具体 payload 变体1", "具体 payload 变体2", "具体 payload 变体3"],\n    "asset_updates": [{{"kind": "endpoint|param|source-code|credential|cookie|filter-rule|injection-primitive|file-read-primitive|other", "desc": "一句话", "evidence": "结果原文片段"}}],\n    "blocker_updates": [{{"desc": "一句话", "evidence": "结果原文片段"}}],\n    "blockers_solved": ["已突破门槛的 desc"],\n    "suggested_next_steps": ["下一跳候选1", "下一跳候选2"]\n}}"""
+721 
+722         try:
+723             # 判定类调用使用低温：漏洞证据判定需要稳定可复现，避免同样证据一次 confirmed 一次 no_finding
+724             # fast=True：反思是每轮 1 次的高频判定，走 LLM_FAST_MODEL 分流
+725             content = await graph_support._llm_invoke_with_retry(self.llm, prompt, temperature=0.2, fast=True, max_tokens=4000)
+726             data = _extract_json(content) or {}
+727         except Exception as e:
+728             logger.error("reflection_llm_failed", error=str(e))
+729             data = {}
+730 
+731         # ── 字段校验：LLM 返回的 finding_level 必须是枚举值之一 ──
+732         _VALID_LEVELS = {"confirmed", "suspected", "no_finding"}
+733         raw_level = data.get("finding_level", "")
+734         if raw_level not in _VALID_LEVELS:
+735             if raw_level:
+736                 logger.warning("reflection_invalid_level", level=raw_level, fallback="no_finding")
+737             data["finding_level"] = "no_finding"
+738 
+739         # ── 代码校验 goal_achieved：LLM 不可信，必须满足覆盖条件才真正结束 ──
+740         _goal_achieved_safe = self._goal_achieved_safe(state)
+741         # 如果 LLM 说完成但条件不满足，强制设为 False
+742         if data.get("goal_achieved") and not _goal_achieved_safe:
+743             _covered = {_dir_code(d) for d in
+744                         (state.planner.completed_directions + state.planner.stalled_directions)}
+745             logger.info("goal_achieved_blocked_by_check", covered=sorted(c for c in _covered if c))
+746             data["goal_achieved"] = False
+747 
+748         return {
+749             "round": state.execution_round,
+750             "success_count": len(success_results),
+751             "failure_count": len(failed_results),
+752             "summary": data.get(
+753                 "summary",
+754                 f"执行了 {len(state.current_tasks)} 个任务，成功 {len(success_results)} 个",
+755             ),
+756             "goal_achieved": data.get("goal_achieved", False),
+757             "has_new_finding": data.get("has_new_finding", False),
+758             "finding_level": data.get("finding_level", "no_finding"),
+759             "confirmed_vuln": data.get("confirmed_vuln"),
+760             "key_findings": data.get("key_findings", []),
+761             "next_direction": data.get("next_direction"),
+762             "next_payloads": data.get("next_payloads", []),
+763             # 动态轮数建议（透传给下一轮 Planner 决策参考）
+764             "rounds_suggestion": data.get("rounds_suggestion") if isinstance(data.get("rounds_suggestion"), dict) else None,
+765             # 组合利用：结构化资产/门槛/下一跳（透传给状态沉淀逻辑）
+766             "asset_updates": data.get("asset_updates", []) if isinstance(data.get("asset_updates"), list) else [],
+767             "blocker_updates": data.get("blocker_updates", []) if isinstance(data.get("blocker_updates"), list) else [],
+768             "blockers_solved": data.get("blockers_solved", []) if isinstance(data.get("blockers_solved"), list) else [],
+769             "suggested_next_steps": data.get("suggested_next_steps", []) if isinstance(data.get("suggested_next_steps"), list) else [],
+770         }
+771 
+772     async def _extract_ste_experience(
+773             self,
+774             state: DeepAgentState,
+775             successful_result: Dict[str, Any],
+776     ) -> Optional[STEExperience]:
+777         """调用 LLM 从成功执行中提取 STE 经验。"""
+778         task = successful_result.get("task", {})
+779         output = str(successful_result.get("output", ""))[:500]
+780 
+781         prompt = f"""从以下成功的工具执行中提取可复用的 STE（Strategy-Tactics-Example）经验。\n\n目标: {_real_goal(state.current_goal, max_len=200)}\n工具: {task.get("tool")}\n参数: {json.dumps(task.get("arguments", {}), ensure_ascii=False)}\n描述: {task.get("description", "")}\n输出: {output}\n\n请以 JSON 格式输出:\n{{\n    "strategy": "高层次战略原则（一句话）",\n    "tactics": ["战术步骤1", "步骤2"],\n    "example": "简短具体示例",\n    "applicable_scenarios": ["适用场景标签1", "标签2"]\n}}"""
+782 
+783         try:
+784             # fast=True：STE 经验提取是高频判定（每轮有成功结果即触发），走 LLM_FAST_MODEL 分流
+785             content = await graph_support._llm_invoke_with_retry(self.llm, prompt, fast=True, max_tokens=1500)
+786             data = _extract_json(content)
+787             if not data:
+788                 return None
+789             return STEExperience(
+790                 strategy=data.get("strategy", "使用工具完成任务"),
+791                 tactics=data.get("tactics", [f"调用 {task.get('tool')}"]),
+792                 example=data.get("example", f"成功调用 {task.get('tool')}"),
+793                 applicable_scenarios=data.get("applicable_scenarios", []),
+794             )
+795         except Exception as e:
+796             logger.error("ste_extraction_failed", error=str(e))
+797             return None
+798 
+799     def _extract_evidence(self, results: List[Dict[str, Any]], round_no: int) -> List[Dict[str, Any]]:
+800         """服务端自动提取本轮执行结果中的高价值证据原文（防摘要丢细节）。\n\n        复用 meta_executor 的漏洞关键词智能截断，保留错误码/源码片段/\n        响应差异等诊断原文；实例级去重（前 60 字符指纹）防跨轮重复。\n        仅收录"有信号"的输出：命中漏洞关键词或源码特征的较长输出。\n        """
+801         from ..mcp.executors.meta_executor import _VULN_KEYWORDS, _smart_trim
+802 
+803         evs: List[Dict[str, Any]] = []
+804         for r in results or []:
+805             out = r.get("output") or r.get("stdout") or r.get("result") or ""
+806             if isinstance(out, dict):
+807                 out = json.dumps(out, ensure_ascii=False)
+808             text = str(out)
+809             if len(text) < 40 or len(text) > 20000:
+810                 continue
+811             low = text.lower()
+812             has_signal = any(kw in low for kw in _VULN_KEYWORDS) \
+813                 or bool(self._EVIDENCE_SOURCE_PAT.search(text))
+814             if not has_signal:
+815                 continue
+816             fp = text[:60]
+817             if fp in self._evidence_seen:
+818                 continue
+819             self._evidence_seen.add(fp)

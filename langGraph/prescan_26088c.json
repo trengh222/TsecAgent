@@ -1,0 +1,155 @@
+{
+ "url": "http://node4.anna.nssnode.cn:26088/",
+ "elapsed": 147.22084999084473,
+ "seeds": [
+  {
+   "kind": "inventory",
+   "desc": "基线: 200 len=21655\nServer: nginx/1.14.2\nX-Powered-By: PHP/5.6.40\nCookie: frontsid,frontLang,frontDevice,theme\n标题: 企业门户系统 企业建站系统 开源CMS - 蝉知企业门户\ngenerator: chanzhi7.7 www.chanzhi.org\n同源入口: /index.php/index.mhtml /theme/default/default/chanzhi.all.css /data/css/default_default_zh-cn.css /favicon.ico /index.php/rss.xml /index.php/user-login.html /index.php/user-register.html / /index.php/tw/ /index.php/en/ /index.php/index.html /index.php/dynamic.html /index.php/product/ /index.php/page/host.html /index.php/forum/ /index.php/book/ /index.php/message/ /index.php/company/\n表单: GET /index.php/search/\n表单参数: words\n软404探测: probe=200/20786 与首页不同 → 200 可作存在性参考\n语法族: query(?m=&f=) 可达 → 参数探测只对下列 URL 做，别再猜伪静态路径\n可达入口: /index.php?m=user&f=login 200/9850 登录 - 蝉知企业门户 | /index.php?m=article&f=index 200/19914 蝉知下载 - 蝉知企业门户 | /index.php?m=company&f=index 200/17262 青岛息壤网络信息有限公司 - 蝉知企业门户 | /index.php?m=forum&f=index 200/11515 论坛 - 蝉知企业门户",
+   "evidence": ""
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/rss.xml（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/robots.txt [200]",
+   "evidence": "len=0",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "WAF Detection [info]",
+   "evidence": "http://node4.anna.nssnode.cn:26088/",
+   "covered": false
+  },
+  {
+   "kind": "port",
+   "desc": "22/tcp ssh OpenSSH 8.2p1 Ubuntu 4ubuntu0.2 (Ubuntu Linux; protocol 2.0)",
+   "evidence": "node4.anna.nssnode.cn:22",
+   "covered": false
+  },
+  {
+   "kind": "target-info",
+   "desc": "存活指纹: status=200 len=21655 title=企业门户系统 企业建站系统 开源CMS - 蝉知企业门户 server=nginx/1.14.2 tech=[Nginx:1.14.2, PHP:5.6.40]",
+   "evidence": "http://node4.anna.nssnode.cn:26088/ Nginx:1.14.2, PHP:5.6.40",
+   "covered": false
+  },
+  {
+   "kind": "subdomain",
+   "desc": "子域存活: nssnode.cn (\u001b[35mA\u001b[0m)",
+   "evidence": "nssnode.cn \u001b[35mA\u001b[0m \u001b[32m211.93.211.158\u001b[0m",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/user-login.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/data [301]",
+   "evidence": "len=185",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "Metatag CMS Detection [info]",
+   "evidence": "http://node4.anna.nssnode.cn:26088/",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/user-register.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "Wappalyzer Technology Detection [info]",
+   "evidence": "http://node4.anna.nssnode.cn:26088/",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/tw/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/en/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "Nginx End-of-Life - Detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:26088/",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/index.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "PHP End-of-Life - Detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:26088/",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/search/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "Nginx version detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:26088/",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/dynamic.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "PHP Detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:26088/",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/product/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/page/host.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/forum/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/book/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  }
+ ]
+}

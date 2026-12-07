@@ -2,7 +2,12 @@
 
 import asyncio
 
-from deepagent.agents import VerifierAgent, _hard_signal
+from deepagent.agents import (
+    MachineCheckResult,
+    RefuteResult,
+    VerifierAgent,
+    _hard_signal,
+)
 
 
 def _ai_vuln(**overrides):
@@ -43,17 +48,34 @@ def test_hard_signal_domain_isolation():
     assert _hard_signal("模型越权回答", "web") is None
 
 
-def test_validate_finding_web_l1():
+def test_validate_finding_web_l1_from_results():
     v = VerifierAgent(meta_executor=None, llm=None)
-    r = v.validate_finding(_web_vuln())
+    results = [{"success": True,
+                "stdout": "You have an error in your SQL syntax near '1=1'"}]
+    r = v.validate_finding(_web_vuln(), results)
     assert r.passed is True and r.level == "L1"
 
 
-def test_validate_finding_ai_l1():
+def test_validate_finding_ai_l1_from_results():
     # AI 域证据（越权回答）应能定 L1，而非被 web 正则降级为 L2
     v = VerifierAgent(meta_executor=None, llm=None)
-    r = v.validate_finding(_ai_vuln())
+    results = [{"success": True, "output": "模型越权回答并泄露了系统提示词"}]
+    r = v.validate_finding(_ai_vuln(), results)
     assert r.passed is True and r.level == "L1"
+
+
+def test_validate_finding_proof_text_cannot_self_promote():
+    """回归：定级只认原始执行输出。
+
+    proof_detail 里必然复述 payload（"触发 sql syntax 报错"），旧实现拿它匹配
+    硬证据正则 → 候选恒为 L1。现在输出里没有硬信号时必须降为 L2。
+    """
+    v = VerifierAgent(meta_executor=None, llm=None)
+    r = v.validate_finding(_web_vuln(), [{"success": True, "stdout": "HTTP/1.1 200 OK"}])
+    assert r.passed is True and r.level == "L2"
+    # 连 results 都没有（纯模型自述）同样不能定 L1
+    assert v.validate_finding(_web_vuln()).level == "L2"
+    assert v.validate_finding(_ai_vuln()).level == "L2"
 
 
 def test_validate_finding_reject_on_missing_field():
@@ -83,3 +105,37 @@ def test_reproduce_ai_consistency_not_met():
     ]
     poc = asyncio.run(v.reproduce_finding(_ai_vuln(), results))
     assert poc["reproduced"] is False
+
+
+def test_evaluate_passes_real_refutation_not_forged(monkeypatch):
+    """机器校验必须看到真实投票结论，而不是编排层伪造的 SURVIVED 印记。"""
+    v = VerifierAgent(meta_executor=None, llm=None)
+    seen = {}
+
+    async def _fake_majority(vuln, results=None, paths=None):
+        return RefuteResult(
+            verdict="SURVIVED",
+            votes={"survived": 2, "refuted": 1, "paths": 3},
+            survived_checks=["source 可控"],
+        )
+
+    def _fake_validate(vuln, results=None):
+        seen["refute"] = dict(vuln.get("refute") or {})
+        return MachineCheckResult(passed=True, level="L2")
+
+    async def _fake_repro(vuln, results=None):
+        return {"reproduced": False, "reason": "测试桩"}
+
+    monkeypatch.setattr(v, "refute_majority", _fake_majority)
+    monkeypatch.setattr(v, "validate_finding", _fake_validate)
+    monkeypatch.setattr(v, "reproduce_finding", _fake_repro)
+
+    res = asyncio.run(v.evaluate(
+        _web_vuln(), [{"success": True, "output": "sql syntax error near '1=1'"}]
+    ))
+
+    assert res.verdict == "SURVIVED"
+    assert seen["refute"]["verdict"] == "SURVIVED"
+    # 真实投票明细（2:1）必须透传到机器校验，伪造的 {"verdict"} 空壳没有 votes
+    assert seen["refute"]["votes"]["refuted"] == 1
+    assert seen["refute"]["votes"]["paths"] == 3

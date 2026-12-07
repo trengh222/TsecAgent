@@ -1,0 +1,6 @@
+- article/12.html 的 id 参数 param_effective=False：13 组语法族（'、AND、UNION、SLEEP）响应与基线完全一致（status=200, len=20786），参数未被服务端使用，非注入点
+- rss.xml 与 sitemap 均返回 20786 字节首页兜底 HTML（含 <title>企业门户系统...</title>），非真实 XML，无法从中提取真实文章/产品 ID
+- /.git/index、/.git/logs/HEAD 返回 200 但内容为 20786 字节 HTML 软 404，非真实 git 泄露
+- /config/my.php.bak 返回 200 但为 21655 字节 HTML（非 PHP 源码），/system/config/my.php、/config/my.php、/data/config.php、/install/index.php、/upgrade/index.php 均 404（169 字节）
+- 注册页 /index.php?m=user&f=register 返回 12539 字节真实表单，requiredFields=account,realname,email,password1，requestType=GET，可作为后续注册/登录测试入口
+- CMS 指纹：chanzhi7.7（Generator: chanzhi7.7 www.chanzhi.org），路由为 PATH_INFO2，router=/index.php

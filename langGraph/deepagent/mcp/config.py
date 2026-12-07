@@ -79,7 +79,7 @@ def load_config() -> Dict[str, Any]:
 
     Proxy 执行器（Caido）
       PROXY_CAIDO_URL    Caido 地址，默认 http://127.0.0.1:8080
-      PROXY_CAIDO_TOKEN  Caido API 令牌（Caido → Settings → API → Generate Token）
+      HTTP_PROXY_URL    HTTP SDK 出口代理（Caido/Burp，如 http://127.0.0.1:8080；不通则自动直连）
 
     Knowledge 后端
       OPENVIKING_ENABLED       是否启用 OpenViking，默认 false
@@ -106,9 +106,11 @@ def load_config() -> Dict[str, Any]:
             "ignore_https_errors": _bool(os.getenv("BROWSER_IGNORE_HTTPS"), True),
             "user_agent":          os.getenv("BROWSER_USER_AGENT"),
         },
-        "proxy": {
-            "caido_url":   os.getenv("PROXY_CAIDO_URL",   "http://127.0.0.1:8080"),
-            "caido_token": os.getenv("PROXY_CAIDO_TOKEN"),
+        "http": {
+            "proxy":      os.getenv("HTTP_PROXY_URL") or os.getenv("PROXY_CAIDO_URL"),
+            "verify":     _bool(os.getenv("HTTP_VERIFY_TLS"), False),
+            "timeout":    _int(os.getenv("HTTP_TIMEOUT"), 10),
+            "user_agent": os.getenv("HTTP_USER_AGENT"),
         },
         "recon": {
             "fofa_email": os.getenv("FOFA_EMAIL", ""),

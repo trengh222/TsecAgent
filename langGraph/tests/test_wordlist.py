@@ -28,16 +28,14 @@ def test_wordlist_missing_dir_returns_none(monkeypatch):
         graph._wordlist_catalog.cache_clear()
 
 
-def test_wordlist_catalog_local_if_present():
-    # 仅当本机存在用户常用字典目录时校验内容（CI/其他机器自动跳过）
-    wd = graph._wordlist_dir()
-    if not wd:
-        pytest.skip("用户字典库目录不存在")
-    cats = graph._wordlist_catalog()
-    names = "；".join(cats)
-    assert "3-5w.txt" in names          # 大目录字典
-    assert "passwd-EN-Top10000.txt" in names  # 弱口令
-    assert "springboot.txt" in names
+def test_wordlist_catalog_contains_bundled_password():
+    # 内置字典随仓库分发：任何机器上都应至少看到 password.txt
+    graph._wordlist_catalog.cache_clear()
+    try:
+        cats = graph._wordlist_catalog()
+        assert any(c.startswith("password.txt(") for c in cats), cats
+    finally:
+        graph._wordlist_catalog.cache_clear()
 
 
 def test_ffuf_wordlist_builtins_fallback(monkeypatch, tmp_path):

@@ -820,7 +820,12 @@ const newChatBtn = document.getElementById('newChatBtn');
 function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   const gen  = ++_wsGen;          // 本连接代次；旧连接的 onclose 里代次不匹配则放弃重连
-  const sock = new WebSocket(`${proto}://${location.host}/ws/${currentSid}`);
+  // 鉴权令牌：服务端设了 CHAT_TOKEN 时，握手必须带 ?token=（从 URL 读取并记住）
+  const tok  = new URLSearchParams(location.search).get('token')
+               || sessionStorage.getItem('chat_token') || '';
+  if (tok) sessionStorage.setItem('chat_token', tok);
+  const qs   = tok ? `?token=${encodeURIComponent(tok)}` : '';
+  const sock = new WebSocket(`${proto}://${location.host}/ws/${currentSid}${qs}`);
   ws = sock;
   sock.onopen    = () => { setStatus('ready'); sendBtn.disabled = false; _reconnect = true; _startHeartbeat(); };
   sock.onclose   = () => {
@@ -978,6 +983,19 @@ const NODE_LABELS = {
   reflector: '反思', compressor: '压缩', summarizer: '总结',
 };
 
+// 卡点提问：提交回答（运行中由后端注入 steering；任务结束后存档，下一轮作为前提带入）
+function submitAnswer(card, ans) {
+  const text = String(ans || '').trim();
+  if (!text) return;
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  ws.send(JSON.stringify({ type: 'answer', id: card.dataset.qid || '', answer: text }));
+  card.querySelectorAll('input,button').forEach(el => { el.disabled = true; });
+  const note = document.createElement('div');
+  note.style.cssText = 'margin-top:6px;font-size:12px;color:#4c9aff';
+  note.textContent = '已提交：' + text;
+  card.appendChild(note);
+}
+
 function handleMessage(data) {
   switch (data.type) {
 
@@ -1003,10 +1021,107 @@ function handleMessage(data) {
     case 'scan_seeds': {
       const items = Array.isArray(data.items) ? data.items : [];
       const body = items.length
-        ? items.map(s => `· [${s.kind}] ${escHtml(s.desc || '')}`).join('<br>')
+        ? `<div style="max-height:300px;overflow:auto">` +
+          items.map(s => `· [${s.kind}] ${escHtml(s.desc || '')}` +
+            (s.soft404 ? ' <em style="color:#b45309">（疑似软404，需核实）</em>' : '')
+          ).join('<br>') + `</div>`
         : '未命中任何模板（种子为空，按常规流程规划）';
       appendAgentBubbleForCard().innerHTML =
-        `<div class="md-content"><strong>确定性扫描种子（${data.count || 0} 条，仅作假设待验证）</strong><br>${body}</div>`;
+        `<div class="md-content"><strong>确定性扫描种子（${data.count || 0} 条；目录/端点/JS 线索为枚举事实，CVE 类仅作假设待验证）</strong><br>${body}</div>`;
+      scrollBottom();
+      break;
+    }
+
+    case 'question': {
+      // 卡点提问卡片：LLM 判断必须用户提供前提才能继续时推送（每轮≤2、全程≤6）
+      const qs = Array.isArray(data.questions) ? data.questions : [];
+      if (!qs.length) break;
+      const wrap = document.createElement('div');
+      wrap.className = 'msg agent';
+      const head = document.createElement('div');
+      head.className = 'md-content';
+      head.innerHTML = `<strong>需要你确认的卡点（第 ${escHtml(String(data.round ?? ''))} 轮）</strong>`;
+      wrap.appendChild(head);
+      qs.forEach(q => {
+        const card = document.createElement('div');
+        card.className = 'question-card';
+        card.dataset.qid = q.id || '';
+        card.style.cssText = 'margin:8px 0;padding:10px 12px;border-left:3px solid #4c9aff;background:rgba(76,154,255,.08);border-radius:6px';
+        const title = document.createElement('div');
+        title.innerHTML = `<strong>${escHtml(q.id || '')}</strong> ${escHtml(q.question || '')}`;
+        card.appendChild(title);
+        if (q.needed_for) {
+          const nf = document.createElement('div');
+          nf.style.cssText = 'opacity:.75;font-size:12px;margin-top:4px';
+          nf.textContent = '卡点: ' + q.needed_for;
+          card.appendChild(nf);
+        }
+        // 卡点作用域：回答后只解锁这一条/这一类用例，其它测试不受影响
+        const scopeBits = [];
+        if (q.case_id) scopeBits.push('用例 ' + q.case_id);
+        else if (q.direction) scopeBits.push('方向 ' + q.direction);
+        if (q.scenario) scopeBits.push('场景 ' + q.scenario);
+        if (scopeBits.length) {
+          const sc = document.createElement('div');
+          sc.style.cssText = 'opacity:.75;font-size:12px;margin-top:4px';
+          sc.textContent = '影响范围: 仅挂起 ' + scopeBits.join(' / ') + '（其它用例继续推进）';
+          card.appendChild(sc);
+        }
+        if (q.reason) {
+          const rs = document.createElement('div');
+          rs.style.cssText = 'opacity:.8;font-size:12px;margin-top:4px;color:#e0a34a';
+          rs.textContent = '原因: ' + q.reason;
+          card.appendChild(rs);
+        }
+        if (q.next_step) {
+          const ns = document.createElement('div');
+          ns.style.cssText = 'opacity:.8;font-size:12px;margin-top:4px;color:#4caf7d';
+          ns.textContent = '下一步: ' + q.next_step;
+          card.appendChild(ns);
+        }
+        const opts = document.createElement('div');
+        (q.options || []).slice(0, 4).forEach(o => {
+          const b = document.createElement('button');
+          b.textContent = String(o);
+          b.style.cssText = 'margin:6px 6px 0 0;padding:3px 10px;border:1px solid #4c9aff;background:transparent;color:inherit;border-radius:4px;cursor:pointer';
+          b.addEventListener('click', () => submitAnswer(card, o));
+          opts.appendChild(b);
+        });
+        card.appendChild(opts);
+        const row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:6px;margin-top:8px';
+        const inp = document.createElement('input');
+        inp.className = 'q-input';
+        inp.placeholder = '或输入回答…';
+        inp.style.cssText = 'flex:1;padding:5px 8px;border-radius:4px;border:1px solid #555;background:transparent;color:inherit';
+        const btn = document.createElement('button');
+        btn.textContent = '提交';
+        btn.style.cssText = 'padding:5px 12px;border-radius:4px;border:0;background:#4c9aff;color:#fff;cursor:pointer';
+        btn.addEventListener('click', () => submitAnswer(card, inp.value));
+        inp.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submitAnswer(card, inp.value); } });
+        row.appendChild(inp); row.appendChild(btn);
+        card.appendChild(row);
+        wrap.appendChild(card);
+      });
+      messages.appendChild(wrap);
+      scrollBottom();
+      break;
+    }
+
+    case 'answer_ack':
+    case 'answer_saved': {
+      const note = document.createElement('div');
+      note.className = 'msg agent';
+      const inner = document.createElement('div');
+      inner.className = 'md-content';
+      inner.style.opacity = '.8';
+      inner.textContent = (data.type === 'answer_ack'
+        ? (data.resumed
+            ? '✅ 回答已收到，正在用它自动续跑上次卡住的任务：'
+            : '✅ 回答已注入当前任务：')
+        : '✅ 回答已记录（下一轮任务作为前提带入）：') + (data.id || '');
+      note.appendChild(inner);
+      messages.appendChild(note);
       scrollBottom();
       break;
     }
@@ -1036,7 +1151,15 @@ function handleMessage(data) {
         currentRoundCard = createRoundCard(frontendRound, data.vuln_focus);
       }
 
-      if (!currentRoundCard) return;
+      // 兜底：刷新回放/事件乱序时，executors 的进度可能先于 planner 到达。
+      // 旧实现直接 return，整轮的任务清单与执行结果就全丢了——只要带任务或
+      // 结果就补建一张轮卡片。
+      if (!currentRoundCard) {
+        const _hasPayload = (data.tasks || []).length || (data.results || []).length;
+        if (!_hasPayload) return;
+        frontendRound++;
+        currentRoundCard = createRoundCard(frontendRound, data.vuln_focus || '');
+      }
 
       roundDisp.textContent = `第 ${frontendRound} 轮 · ${NODE_LABELS[data.node] || data.node}`;
 
@@ -1077,7 +1200,7 @@ function handleMessage(data) {
         }
       }
 
-      showResultBubble(summary, findings, finalReport);
+      showResultBubble(summary, findings, finalReport, data.goal_artifact, data.suspended);
       currentRoundCard = null;
       setBusy(false);
       if (lastGoal) {
@@ -1143,7 +1266,12 @@ const TP_BADGES = {
   done:    { color: 'var(--blue)',   bg: 'rgba(88,166,255,.15)',  label: '已执行' },
   found:   { color: 'var(--red)',    bg: 'rgba(248,81,73,.15)',   label: '发现漏洞' },
   failed:  { color: 'var(--yellow)', bg: 'rgba(210,153,34,.15)',  label: '失败' },
+  // 卡点隔离新增：blocked 表示"这条用例在等用户回答"，其它用例照常推进；
+  // skipped 是收敛/去重时被确定性跳过的用例（不是失败）。
+  blocked: { color: 'var(--yellow)', bg: 'rgba(210,153,34,.22)',  label: '⏸ 挂起等回答' },
+  skipped: { color: 'var(--dim)',    bg: 'rgba(110,118,129,.12)', label: '跳过' },
 };
+const TP_MUTED_STATUS = { blocked: true, skipped: true };
 
 function renderTestPlanCard(data) {
   const plan  = data.plan || {};
@@ -1176,9 +1304,13 @@ function renderTestPlanCard(data) {
     </div>`;
     cases.forEach(c => {
       const b = TP_BADGES[c.status] || TP_BADGES.pending;
-      html += `<div style="display:flex;gap:8px;align-items:baseline;padding:3px 0 3px 10px;font-size:12px;">
+      const muted = TP_MUTED_STATUS[c.status] ? 'opacity:.62;' : '';
+      const why = c.status === 'blocked' && c.blocked_by
+        ? `<span style="color:var(--yellow);font-size:11px;margin-left:6px;">卡在 ${escHtml(String(c.blocked_by))}</span>`
+        : '';
+      html += `<div style="display:flex;gap:8px;align-items:baseline;padding:3px 0 3px 10px;font-size:12px;${muted}">
         <span class="tool-tag">${escHtml(String(c.id || '?'))}</span>
-        <span style="color:var(--dim);flex:1;">${escHtml(String(c.desc || '').slice(0, 160))}</span>
+        <span style="color:var(--dim);flex:1;">${escHtml(String(c.desc || '').slice(0, 160))}${why}</span>
         <span style="color:${b.color};background:${b.bg};padding:1px 8px;border-radius:10px;font-size:11px;white-space:nowrap;">${b.label}</span>
       </div>`;
     });
@@ -1274,8 +1406,9 @@ function updatePlanningPanel(card, data) {
       if (args.code) {
         html += renderCodeBlock(args.code, `task_${i}`);
       } else if (Object.keys(args).length > 0) {
-        // Show other arguments as key-value
-        const argStr = Object.entries(args).map(([k, v]) => `${k}: ${escHtml(String(v).slice(0, 150))}`).join(' | ');
+        // Show other arguments as key-value（键同样必须转义：args 来自 LLM 输出，
+        // 可被目标页提示注入操控，未转义会成为存储型 XSS 向量）
+        const argStr = Object.entries(args).map(([k, v]) => `${escHtml(String(k))}: ${escHtml(String(v).slice(0, 150))}`).join(' | ');
         html += `<div style="font-size:12px;color:var(--dim);margin:4px 0;font-family:monospace;">${argStr}</div>`;
       }
 
@@ -1526,10 +1659,11 @@ function appendThinkingBubble() {
   return d.querySelector('.bubble');
 }
 
-function showResultBubble(summary, findings, finalReport) {
+function showResultBubble(summary, findings, finalReport, artifact, suspended) {
   const content = (finalReport || summary || '').trim();
+  const hasArtifact = !!(artifact && artifact.token);
 
-  if (!content && (!findings || !findings.length)) {
+  if (!content && (!findings || !findings.length) && !hasArtifact && !suspended) {
     if (currentBubble) {
       currentBubble.innerHTML += '<div style="color:var(--dim);font-size:13px;padding:10px 0;">（任务已完成）</div>';
     }
@@ -1540,6 +1674,27 @@ function showResultBubble(summary, findings, finalReport) {
   // 兜底：刷新回放等场景下 currentBubble 可能为 null（轮卡片气泡未登记全局），
   // 报告必须始终渲染——否则出现"只有完成徽章、无总结报告"的 bug
   const bubble = currentBubble || appendAgentBubbleForCard();
+
+  // 挂起提示：卡点提问还没回答时，会话不该表现成"结束了"。
+  // 链保持 ⏸，用户回答后从该链卡点继续。
+  if (suspended) {
+    const susp = document.createElement('div');
+    susp.style.cssText = 'background:rgba(230,168,60,.12);border:1px solid rgba(230,168,60,.55);' +
+      'border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;color:#c98a1e;';
+    susp.textContent = '⏸ 已挂起：相关利用链在等你回答上面的问题，回答后会从该链的卡点继续（不需要重跑）。';
+    bubble.appendChild(susp);
+  }
+
+  // 目标物实证：服务端从工具原文里识别出 flag 才会带这个字段，
+  // 比 LLM 的"疑似/无发现"可靠，单独高亮一条，避免用户漏看战果。
+  if (hasArtifact) {
+    const hit = document.createElement('div');
+    hit.style.cssText = 'background:rgba(76,175,125,.12);border:1px solid rgba(76,175,125,.5);' +
+      'border-radius:8px;padding:8px 10px;margin:8px 0;font-size:13px;color:#4caf7d;word-break:break-all;';
+    hit.textContent = '🎯 已拿到目标物：' + artifact.token +
+      (artifact.tool ? '（' + artifact.tool + (artifact.url ? ' · ' + artifact.url : '') + '）' : '');
+    bubble.appendChild(hit);
+  }
 
   // Separator
   const sep = document.createElement('hr');

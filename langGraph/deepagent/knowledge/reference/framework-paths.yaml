@@ -1,0 +1,351 @@
+# 知名框架/中间件的「特征指纹 + 专属目录」清单
+#
+# 用途：识别到框架后只打它特有的目录（而不是拿通用字典盲扫）。
+# 编写约定：
+#   - 只收知名、部署量大的框架/中间件，不为单个靶场加条目；
+#   - paths 每条都要有 note（发现后能说明"这是什么"），可选 expect（状态码白名单）；
+#   - 跳过安装/卸载/删除类路径（如 install/、uninstall.php），避免副作用；
+#   - 每条 ≤ 12 个路径，用最可能暴露信息/入口的那些。
+#
+# match 的键（全部可选，命中任一即加分，分数见 framework_paths.py）：
+#   title_any / body_any / header_any / cookie_any / server_any / path_any
+
+products:
+  - id: wordpress
+    name: WordPress
+    match:
+      title_any: ["WordPress"]
+      body_any: ["wp-content", "wp-includes", "wp-json"]
+      cookie_any: ["wordpress_", "wp-settings"]
+      path_any: ["/wp-login.php", "/wp-admin/"]
+    paths:
+      - {path: "/wp-login.php", note: "登录入口"}
+      - {path: "/wp-admin/", note: "后台（未授权访问则直接进）"}
+      - {path: "/wp-json/wp/v2/users", note: "REST 用户枚举"}
+      - {path: "/xmlrpc.php", note: "XML-RPC（可爆破/SSRF/pingback）"}
+      - {path: "/readme.html", note: "版本泄露"}
+      - {path: "/wp-config.php.bak", note: "配置备份泄露"}
+      - {path: "/wp-content/uploads/", note: "上传目录（可列目录/传 webshell）"}
+      - {path: "/wp-cron.php", note: "计划任务触发点"}
+
+  - id: joomla
+    name: Joomla
+    match:
+      title_any: ["Joomla"]
+      body_any: ["/components/com_", "joomla", "/templates/system/"]
+      header_any: {"X-Content-Encoded-By": ["Joomla"]}
+    paths:
+      - {path: "/administrator/", note: "后台入口"}
+      - {path: "/administrator/manifests/files/joomla.xml", note: "精确版本"}
+      - {path: "/README.txt", note: "版本说明"}
+      - {path: "/configuration.php.bak", note: "配置备份"}
+      - {path: "/tmp/", note: "临时目录（可写则传 shell）"}
+      - {path: "/administrator/components/", note: "组件目录枚举"}
+
+  - id: drupal
+    name: Drupal
+    match:
+      title_any: ["Drupal"]
+      body_any: ["drupal", "sites/default/files", "/core/misc/drupal"]
+      header_any: {"X-Generator": ["Drupal"]}
+      cookie_any: ["SESS", "SSESS"]
+    paths:
+      - {path: "/user/login", note: "登录入口"}
+      - {path: "/user/register", note: "开放注册"}
+      - {path: "/CHANGELOG.txt", note: "版本泄露"}
+      - {path: "/core/CHANGELOG.txt", note: "版本泄露（D8+）"}
+      - {path: "/sites/default/settings.php.bak", note: "配置备份"}
+      - {path: "/admin/", note: "后台"}
+      - {path: "/rss.xml", note: "内容枚举"}
+
+  - id: dedecms
+    name: DedeCMS 织梦
+    match:
+      title_any: ["DedeCMS", "织梦"]
+      body_any: ["/dede/", "dedecms", "/templets/"]
+      path_any: ["/dede/", "/plus/"]
+    paths:
+      - {path: "/dede/", note: "后台入口"}
+      - {path: "/data/admin/ver.txt", note: "精确版本"}
+      - {path: "/data/", note: "数据目录（常见备份/配置）"}
+      - {path: "/plus/", note: "插件目录（历史高危）"}
+      - {path: "/templets/", note: "模板目录"}
+      - {path: "/uploads/", note: "上传目录"}
+
+  - id: discuz
+    name: Discuz!
+    match:
+      title_any: ["Discuz"]
+      body_any: ["discuz", "forum.php", "/static/image/"]
+    paths:
+      - {path: "/admin.php", note: "后台入口"}
+      - {path: "/forum.php", note: "论坛首页"}
+      - {path: "/uc_server/", note: "UC 中心（历史 RCE）"}
+      - {path: "/config/config_global.php.bak", note: "配置备份"}
+      - {path: "/data/", note: "数据目录"}
+      - {path: "/static/", note: "静态资源"}
+
+  - id: phpcms
+    name: PHPCMS
+    match:
+      title_any: ["PHPCMS", "phpcms"]
+      body_any: ["/statics/", "phpcms"]
+    paths:
+      - {path: "/admin.php", note: "后台入口"}
+      - {path: "/api.php", note: "接口入口"}
+      - {path: "/caches/", note: "缓存目录（可写则 getshell）"}
+      - {path: "/phpcms/", note: "框架目录"}
+      - {path: "/statics/", note: "静态资源"}
+      - {path: "/index.php?m=member&c=index&a=login", note: "会员登录"}
+
+  - id: thinkphp
+    name: ThinkPHP
+    match:
+      title_any: ["ThinkPHP"]
+      body_any: ["ThinkPHP", "/thinkphp/", "App\\"]
+      header_any: {"X-Powered-By": ["ThinkPHP"]}
+    paths:
+      - {path: "/index.php?s=index/index", note: "兼容模式入口"}
+      - {path: "/public/", note: "入口目录"}
+      - {path: "/runtime/", note: "运行时目录（日志/缓存泄露）"}
+      - {path: "/application/", note: "应用源码目录"}
+      - {path: "/thinkphp/", note: "框架源码目录"}
+      - {path: "/vendor/", note: "依赖目录"}
+      - {path: "/index.php/index/index/index", note: "模块入口探测"}
+
+  - id: laravel
+    name: Laravel
+    match:
+      cookie_any: ["laravel_session", "XSRF-TOKEN"]
+      body_any: ["laravel", "/storage/framework/"]
+      header_any: {"Set-Cookie": ["laravel_session"]}
+    paths:
+      - {path: "/.env", note: "环境变量（泄露 DB/APP_KEY）"}
+      - {path: "/storage/logs/laravel.log", note: "日志泄露"}
+      - {path: "/vendor/", note: "依赖目录"}
+      - {path: "/artisan", note: "命令行入口"}
+      - {path: "/public/", note: "入口目录"}
+      - {path: "/telescope", note: "调试面板"}
+      - {path: "/_ignition/health-check", note: "Ignition RCE 探测"}
+
+  - id: springboot
+    name: Spring Boot
+    match:
+      header_any: {"X-Application-Context": ["*"]}
+      body_any: ["Whitelabel Error Page", "Spring Boot", "/actuator"]
+      path_any: ["/actuator", "/actuator/health"]
+    paths:
+      - {path: "/actuator", note: "端点索引"}
+      - {path: "/actuator/env", note: "环境变量（可改配置）"}
+      - {path: "/actuator/health", note: "健康检查"}
+      - {path: "/actuator/mappings", note: "全部路由"}
+      - {path: "/actuator/heapdump", note: "堆转储（可提凭据）"}
+      - {path: "/env", note: "旧版端点"}
+      - {path: "/jolokia", note: "JMX 代理"}
+      - {path: "/v2/api-docs", note: "Swagger 文档"}
+      - {path: "/swagger-ui.html", note: "Swagger UI"}
+
+  - id: tomcat
+    name: Apache Tomcat
+    match:
+      server_any: ["Apache-Coyote", "Tomcat"]
+      title_any: ["Apache Tomcat"]
+      body_any: ["Apache Tomcat"]
+      path_any: ["/manager/html"]
+    paths:
+      - {path: "/manager/html", note: "Manager 应用（弱口令即 getshell）"}
+      - {path: "/host-manager/html", note: "Host Manager"}
+      - {path: "/docs/", note: "默认文档（版本泄露）"}
+      - {path: "/examples/", note: "示例应用"}
+      - {path: "/WEB-INF/web.xml", note: "配置泄露"}
+      - {path: "/META-INF/context.xml", note: "配置泄露"}
+
+  - id: struts2
+    name: Apache Struts2
+    match:
+      body_any: ["struts", ".action"]
+      path_any: [".action"]
+    paths:
+      - {path: "/index.action", note: "默认 action"}
+      - {path: "/login.action", note: "登录 action"}
+      - {path: "/struts/", note: "框架目录"}
+      - {path: "/WEB-INF/classes/struts.xml", note: "配置泄露"}
+
+  - id: shiro
+    name: Apache Shiro
+    match:
+      cookie_any: ["rememberMe"]
+      header_any: {"Set-Cookie": ["rememberMe=deleteMe"]}
+    paths:
+      - {path: "/login", note: "登录入口"}
+      - {path: "/doLogin", note: "登录接口"}
+      - {path: "/admin", note: "后台"}
+      - {path: "/index", note: "首页"}
+
+  - id: jenkins
+    name: Jenkins
+    match:
+      title_any: ["Jenkins"]
+      header_any: {"X-Jenkins": ["*"]}
+      body_any: ["Jenkins", "/jnlpJars/"]
+    paths:
+      - {path: "/login", note: "登录入口"}
+      - {path: "/script", note: "Groovy 脚本控制台（未授权即 RCE）"}
+      - {path: "/manage", note: "管理页"}
+      - {path: "/api/json", note: "任务信息泄露"}
+      - {path: "/asynchPeople/", note: "用户枚举"}
+      - {path: "/jnlpJars/jenkins-cli.jar", note: "CLI 包"}
+      - {path: "/view/all/newJob", note: "新建任务（可执行命令）"}
+
+  - id: gitlab
+    name: GitLab
+    match:
+      title_any: ["GitLab"]
+      body_any: ["gitlab", "/assets/gitlab"]
+      cookie_any: ["_gitlab_session"]
+    paths:
+      - {path: "/users/sign_in", note: "登录入口"}
+      - {path: "/explore", note: "公开项目枚举"}
+      - {path: "/api/v4/version", note: "版本泄露"}
+      - {path: "/-/health", note: "健康检查"}
+      - {path: "/admin", note: "管理后台"}
+      - {path: "/help", note: "帮助页"}
+
+  - id: zabbix
+    name: Zabbix
+    match:
+      title_any: ["Zabbix"]
+      body_any: ["zabbix", "/zabbix/"]
+      cookie_any: ["zbx_session"]
+    paths:
+      - {path: "/zabbix/", note: "Web 入口"}
+      - {path: "/zabbix/index.php", note: "首页"}
+      - {path: "/zabbix/api_jsonrpc.php", note: "JSON-RPC 接口"}
+      - {path: "/zabbix/chart2.php", note: "图表接口"}
+      - {path: "/zabbix/dashboard.php", note: "仪表盘"}
+
+  - id: grafana
+    name: Grafana
+    match:
+      title_any: ["Grafana"]
+      body_any: ["grafana"]
+      header_any: {"X-Grafana-Org-Id": ["*"]}
+    paths:
+      - {path: "/login", note: "登录入口"}
+      - {path: "/api/health", note: "健康/版本"}
+      - {path: "/api/dashboards/home", note: "仪表盘"}
+      - {path: "/public/", note: "静态资源"}
+      - {path: "/admin", note: "管理后台"}
+
+  - id: sonarqube
+    name: SonarQube
+    match:
+      title_any: ["SonarQube"]
+      body_any: ["sonarqube"]
+    paths:
+      - {path: "/api/system/status", note: "状态/版本"}
+      - {path: "/api/server/version", note: "版本"}
+      - {path: "/sessions/new", note: "登录入口"}
+      - {path: "/dashboard", note: "仪表盘"}
+      - {path: "/api/settings/values", note: "配置读取（越权时）"}
+
+  - id: nexus
+    name: Sonatype Nexus
+    match:
+      title_any: ["Nexus Repository"]
+      body_any: ["nexus", "/service/rest/"]
+    paths:
+      - {path: "/service/rest/v1/status", note: "状态"}
+      - {path: "/service/rest/v1/repositories", note: "仓库枚举"}
+      - {path: "/repository/", note: "仓库浏览"}
+      - {path: "/#admin/system", note: "管理入口"}
+
+  - id: phpmyadmin
+    name: phpMyAdmin
+    match:
+      title_any: ["phpMyAdmin"]
+      body_any: ["phpmyadmin", "pma_"]
+      cookie_any: ["pmaCookieVer", "pma_lang"]
+    paths:
+      - {path: "/phpmyadmin/", note: "主入口"}
+      - {path: "/pma/", note: "别名入口"}
+      - {path: "/sql.php", note: "SQL 执行页"}
+      - {path: "/setup/", note: "安装向导"}
+      - {path: "/phpmyadmin/db_structure.php", note: "库结构"}
+
+  - id: adminer
+    name: Adminer
+    match:
+      title_any: ["Adminer"]
+      body_any: ["adminer"]
+    paths:
+      - {path: "/adminer.php", note: "主入口"}
+      - {path: "/adminer/", note: "目录入口"}
+      - {path: "/editor.php", note: "编辑器"}
+
+  - id: django
+    name: Django
+    match:
+      cookie_any: ["csrftoken", "sessionid"]
+      body_any: ["csrfmiddlewaretoken", "/static/admin/"]
+      header_any: {"X-Frame-Options": ["DENY"]}
+    paths:
+      - {path: "/admin/", note: "管理后台"}
+      - {path: "/admin/login/", note: "后台登录"}
+      - {path: "/static/", note: "静态资源"}
+      - {path: "/__debug__/", note: "调试页（泄露配置）"}
+      - {path: "/api/", note: "接口根"}
+
+  - id: flask
+    name: Flask
+    match:
+      header_any: {"Server": ["Werkzeug"]}
+      body_any: ["Werkzeug", "Flask"]
+    paths:
+      - {path: "/static/", note: "静态资源"}
+      - {path: "/console", note: "调试控制台（未授权即 RCE）"}
+      - {path: "/admin", note: "后台"}
+
+  - id: aspnet
+    name: ASP.NET / IIS
+    match:
+      server_any: ["Microsoft-IIS", "ASP.NET"]
+      header_any: {"X-Powered-By": ["ASP.NET"], "X-AspNet-Version": ["*"]}
+      cookie_any: ["ASP.NET_SessionId", ".ASPXAUTH"]
+    paths:
+      - {path: "/web.config", note: "配置泄露"}
+      - {path: "/bin/", note: "程序集目录"}
+      - {path: "/App_Data/", note: "数据目录"}
+      - {path: "/trace.axd", note: "请求跟踪"}
+      - {path: "/elmah.axd", note: "错误日志"}
+
+  - id: nginx
+    name: Nginx
+    match:
+      server_any: ["nginx"]
+    paths:
+      - {path: "/nginx_status", note: "状态页（默认 deny）"}
+      - {path: "/stub_status", note: "状态页"}
+      - {path: "/nginx.conf", note: "配置泄露（配置不当）"}
+
+  - id: apache
+    name: Apache HTTP Server
+    match:
+      server_any: ["Apache"]
+    paths:
+      - {path: "/server-status", note: "状态页"}
+      - {path: "/server-info", note: "配置信息页"}
+      - {path: "/icons/", note: "图标目录（可列目录）"}
+      - {path: "/.htaccess", note: "配置文件"}
+
+  - id: jira
+    name: Atlassian Jira / Confluence
+    match:
+      title_any: ["Jira", "Confluence"]
+      body_any: ["jira", "confluence", "/s/"]
+    paths:
+      - {path: "/secure/Dashboard.jspa", note: "Jira 仪表盘"}
+      - {path: "/login.jsp", note: "登录入口"}
+      - {path: "/rest/api/2/serverInfo", note: "版本信息"}
+      - {path: "/wiki/", note: "Confluence 入口"}
+      - {path: "/rest/api/user/current", note: "当前用户（越权时）"}

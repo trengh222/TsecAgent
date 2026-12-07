@@ -152,11 +152,15 @@ LLM_MODEL=deepseek-chat
 ### 启动 Web UI
 
 ```bash
-python deepagent/chat_server.py          # 默认 8000 端口
+python deepagent/chat_server.py          # 默认 127.0.0.1:8000（仅本机）
 python deepagent/chat_server.py --port 8888 --debug  # 自定义端口 + 热重载
 ```
 
 访问 http://localhost:8000
+
+> **安全提示**：该服务能直接执行 shell/python，等同本机 RCE 入口。
+> 默认只监听回环地址；若必须对外（`--host 0.0.0.0`），请务必设置 `CHAT_TOKEN`，
+> 然后访问 `http://<host>:8000/?token=<令牌>`（WS 握手会校验令牌与 Origin）。
 
 ### CLI 模式
 

@@ -32,3 +32,26 @@ langGraph/.logs/
 langGraph/deepagent/.logs/
 langGraph/deepagent/.chat_state/
 langGraph/_run_target_test.py
+
+# 本地跑测产物、临时脚本与备份（2026-12-07 加）
+langGraph/_flow*/
+langGraph/_labs/
+langGraph/_recover/
+langGraph/_shots/
+langGraph/_*.py
+langGraph/_*.json
+langGraph/_*.md
+langGraph/cms3_*.jsonl
+langGraph/cms3_*.out
+langGraph/.vendor/
+langGraph/**/*.bak
+langGraph/**/*.recovered-*
+_*.py
+_*.md
+_*.json
+.dshdump/
+
+# 跑测数据/服务日志
+langGraph/live*.jsonl
+langGraph/_server_*.err
+

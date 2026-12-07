@@ -1,0 +1,263 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "focus4",
+    "repeat": 3,
+    "started": "2026-11-29T23:19:47"
+  },
+  "runs": [
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-10366",
+      "ok": true,
+      "detail": "artifact=Y",
+      "stop_reason": "goal_achieved",
+      "artifact": "NSSCTF{local-param-hunt-ok}",
+      "report_len": 5132,
+      "duration": 149.5,
+      "rounds": 5,
+      "questions": 0,
+      "question_kinds": [],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "execute_python",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "probe_param"
+      ],
+      "tool_calls": 274,
+      "tokens": {
+        "in": 93063,
+        "out": 22856,
+        "cache": 43008
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 5,
+          "in": 66310,
+          "out": 10353,
+          "cache": 33280,
+          "chars": 142321
+        },
+        "reflector": {
+          "calls": 5,
+          "in": 12048,
+          "out": 7114,
+          "cache": 5248,
+          "chars": 27758
+        },
+        "ste": {
+          "calls": 5,
+          "in": 1982,
+          "out": 1189,
+          "cache": 128,
+          "chars": 4724
+        },
+        "refuter": {
+          "calls": 2,
+          "in": 9138,
+          "out": 618,
+          "cache": 4352,
+          "chars": 21772
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 3077,
+          "out": 2604,
+          "cache": 0,
+          "chars": 6072
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        },
+        "scenario": {
+          "calls": 2,
+          "in": 400,
+          "out": 977,
+          "cache": 0,
+          "chars": 866
+        }
+      },
+      "events": {
+        "cred_spray_found": 2,
+        "auth_session_from_cred_spray": 1,
+        "post_login_enum_fetched": 1,
+        "questions_suppressed_after_cred_hit": 2,
+        "planner_invalid_output": 2,
+        "duplicate_task_skipped": 4
+      },
+      "interrupted": ""
+    },
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-59914",
+      "ok": true,
+      "detail": "artifact=Y",
+      "stop_reason": "goal_achieved",
+      "artifact": "NSSCTF{local-param-hunt-ok}",
+      "report_len": 4682,
+      "duration": 110.1,
+      "rounds": 4,
+      "questions": 0,
+      "question_kinds": [],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "known_chain"
+      ],
+      "tool_calls": 287,
+      "tokens": {
+        "in": 70723,
+        "out": 17590,
+        "cache": 32640
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 4,
+          "in": 55514,
+          "out": 7885,
+          "cache": 27648,
+          "chars": 118160
+        },
+        "reflector": {
+          "calls": 4,
+          "in": 10304,
+          "out": 6220,
+          "cache": 4864,
+          "chars": 23860
+        },
+        "ste": {
+          "calls": 4,
+          "in": 1649,
+          "out": 1065,
+          "cache": 128,
+          "chars": 3900
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 3148,
+          "out": 2419,
+          "cache": 0,
+          "chars": 6212
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        }
+      },
+      "events": {
+        "cred_spray_found": 2,
+        "auth_session_from_cred_spray": 1,
+        "post_login_enum_fetched": 1,
+        "questions_suppressed_after_cred_hit": 3,
+        "duplicate_task_skipped": 1
+      },
+      "interrupted": ""
+    },
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-70034",
+      "ok": true,
+      "detail": "artifact=Y",
+      "stop_reason": "goal_achieved",
+      "artifact": "NSSCTF{local-param-hunt-ok}",
+      "report_len": 5968,
+      "duration": 117.1,
+      "rounds": 4,
+      "questions": 0,
+      "question_kinds": [],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "execute_shell",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "known_chain",
+        "probe_param"
+      ],
+      "tool_calls": 299,
+      "tokens": {
+        "in": 70736,
+        "out": 19305,
+        "cache": 32896
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 4,
+          "in": 55526,
+          "out": 9387,
+          "cache": 27648,
+          "chars": 118351
+        },
+        "reflector": {
+          "calls": 4,
+          "in": 10072,
+          "out": 5877,
+          "cache": 5120,
+          "chars": 23436
+        },
+        "ste": {
+          "calls": 4,
+          "in": 1650,
+          "out": 1005,
+          "cache": 128,
+          "chars": 3900
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 3380,
+          "out": 3035,
+          "cache": 0,
+          "chars": 6658
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        }
+      },
+      "events": {
+        "cred_spray_found": 2,
+        "auth_session_from_cred_spray": 1,
+        "post_login_enum_fetched": 1,
+        "questions_suppressed_after_cred_hit": 3,
+        "duplicate_task_skipped": 1
+      },
+      "interrupted": ""
+    }
+  ],
+  "summary": {
+    "chanzhi-28935": {
+      "runs": 3,
+      "pass": 3,
+      "pass_rate": 1.0,
+      "median_duration": 117.1,
+      "median_rounds": 4.0,
+      "median_tokens_in": 70736.0,
+      "median_tokens_out": 19305.0,
+      "median_cache_hit": 32896.0,
+      "avg_questions": 0.0,
+      "stops": [
+        "goal_achieved"
+      ]
+    }
+  }
+}

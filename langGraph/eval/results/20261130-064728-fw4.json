@@ -1,0 +1,186 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "fw4",
+    "repeat": 2,
+    "started": "2026-11-30T06:47:28"
+  },
+  "runs": [
+    {
+      "target": "frameworks-28940",
+      "session": "ev-frameworks-28940-24351",
+      "ok": true,
+      "detail": "framework_probe_done=Y",
+      "stop_reason": "blocked_by_user",
+      "artifact": "",
+      "report_len": 7230,
+      "duration": 264.1,
+      "rounds": 5,
+      "questions": 1,
+      "question_kinds": [
+        "scope"
+      ],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "known_chain"
+      ],
+      "tool_calls": 267,
+      "tokens": {
+        "in": 94599,
+        "out": 26752,
+        "cache": 40576
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 5,
+          "in": 69966,
+          "out": 14332,
+          "cache": 31488,
+          "chars": 151598
+        },
+        "reflector": {
+          "calls": 5,
+          "in": 12317,
+          "out": 6726,
+          "cache": 5632,
+          "chars": 29636
+        },
+        "ste": {
+          "calls": 5,
+          "in": 2069,
+          "out": 1394,
+          "cache": 256,
+          "chars": 4877
+        },
+        "refuter": {
+          "calls": 2,
+          "in": 6882,
+          "out": 627,
+          "cache": 3200,
+          "chars": 16710
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 3260,
+          "out": 3672,
+          "cache": 0,
+          "chars": 6357
+        },
+        "directions": {
+          "calls": 1,
+          "in": 105,
+          "out": 1,
+          "cache": 0,
+          "chars": 182
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "rounds_converge_suppressed": 1,
+        "duplicate_task_skipped": 7
+      },
+      "interrupted": ""
+    },
+    {
+      "target": "frameworks-28940",
+      "session": "ev-frameworks-28940-88561",
+      "ok": false,
+      "detail": "framework_probe_done=N",
+      "stop_reason": "blocked_by_user",
+      "artifact": "",
+      "report_len": 8083,
+      "duration": 160.0,
+      "rounds": 5,
+      "questions": 2,
+      "question_kinds": [
+        "generic",
+        "param"
+      ],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "http_request",
+        "http_surface",
+        "known_chain",
+        "probe_param"
+      ],
+      "tool_calls": 266,
+      "tokens": {
+        "in": 91429,
+        "out": 27028,
+        "cache": 34048
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 5,
+          "in": 70224,
+          "out": 13906,
+          "cache": 28160,
+          "chars": 151719
+        },
+        "reflector": {
+          "calls": 5,
+          "in": 12079,
+          "out": 7206,
+          "cache": 5632,
+          "chars": 28971
+        },
+        "ste": {
+          "calls": 5,
+          "in": 2085,
+          "out": 1476,
+          "cache": 256,
+          "chars": 5028
+        },
+        "refuter": {
+          "calls": 1,
+          "in": 3440,
+          "out": 343,
+          "cache": 0,
+          "chars": 8436
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 3496,
+          "out": 4096,
+          "cache": 0,
+          "chars": 6792
+        },
+        "directions": {
+          "calls": 1,
+          "in": 105,
+          "out": 1,
+          "cache": 0,
+          "chars": 182
+        }
+      },
+      "events": {
+        "rounds_converge_suppressed": 1,
+        "duplicate_task_skipped": 6
+      },
+      "interrupted": ""
+    }
+  ],
+  "summary": {
+    "frameworks-28940": {
+      "runs": 2,
+      "pass": 1,
+      "pass_rate": 0.5,
+      "median_duration": 212.05,
+      "median_rounds": 5.0,
+      "median_tokens_in": 93014.0,
+      "median_tokens_out": 26890.0,
+      "median_cache_hit": 37312.0,
+      "avg_questions": 1.5,
+      "stops": [
+        "blocked_by_user"
+      ]
+    }
+  }
+}

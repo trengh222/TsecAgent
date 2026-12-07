@@ -23,10 +23,26 @@ import io
 from pathlib import Path
 from typing import List, Tuple, Optional
 
-# 修复 Windows GBK 编码问题
-if sys.platform == "win32":
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
-    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8", errors="replace")
+# 修复 Windows GBK 编码问题（只在脚本模式下做，见 _fix_windows_console_encoding）。
+# 历史缺陷：这段原本在 import 时就无条件执行，会把宿主进程（pytest / 服务）的
+# sys.stdout 换成一个新的 TextIOWrapper；pytest 的 fd-capture 随后读到已关闭的
+# tempfile，报 "ValueError: I/O operation on closed file"，整个测试会话无法收集。
+def _fix_windows_console_encoding() -> None:
+    """把 Windows 控制台的 stdout/stderr 切到 UTF-8，避免中文/emoji 抛 GBK 编码错误。"""
+    if sys.platform != "win32":
+        return
+    for name in ("stdout", "stderr"):
+        stream = getattr(sys, name, None)
+        buffer = getattr(stream, "buffer", None)
+        if buffer is None:  # 已被重定向（pytest capture / 管道包装）
+            continue
+        encoding = (getattr(stream, "encoding", "") or "").lower().replace("-", "")
+        if encoding in ("utf8", "utf_8"):
+            continue
+        try:
+            setattr(sys, name, io.TextIOWrapper(buffer, encoding="utf-8", errors="replace"))
+        except Exception:  # pragma: no cover - 极端环境下放弃改造，不影响主流程
+            pass
 
 # 将 langGraph/ 加入 sys.path
 _project_root = Path(__file__).resolve().parent.parent.parent
@@ -48,7 +64,20 @@ logger = structlog.get_logger(__name__)
 
 # ── 路径配置 ──────────────────────────────────────────────────────────
 REFERENCE_DIR = Path(__file__).parent / "reference"
-CHROMA_PATH = os.getenv("CHROMA_PATH", str(Path(__file__).parent.parent / "data" / "chroma"))
+# L6：与查询端共用同一份路径解析（见 knowledge/paths.py）
+try:
+    from .paths import default_chroma_path
+except ImportError:  # 直接以脚本方式运行
+    from paths import default_chroma_path  # type: ignore
+
+CHROMA_PATH = default_chroma_path()
+
+# ChromaDB 1.5 的 hnsw 默认 sync_threshold=1000：集合一旦写到 1000 条以上就会触发
+# 一次 spann/backfill 落盘，而当前 hnswlib 组合下这段落盘在**新进程**里重新打开会报
+# "Error loading hnsw index"（count/query 全失败，服务端表现为知识库降级）。
+# 实测 1200 条集合必现、237 条正常；把阈值抬到远高于单集合规模即可规避。
+# 注意：metadata 只在**创建**集合时生效——已存在的集合必须删除重建才会应用。
+_CHROMA_COLLECTION_METADATA = {"hnsw:batch_size": 1000, "hnsw:sync_threshold": 100000}
 
 # ── 切割参数 ──────────────────────────────────────────────────────────
 _MAX_CHUNK_CHARS = 800
@@ -66,6 +95,29 @@ class ChromaImporter:
         self.chroma_path = chroma_path or CHROMA_PATH
         self.client: Optional[chromadb.PersistentClient] = None
         self.collections = {}
+        self.embedding_fn = None
+
+    @staticmethod
+    def _build_embedding_fn():
+        """与查询端 KnowledgeRouter 用同一套嵌入函数（L6）。
+
+        历史缺陷：导入时 `get_or_create_collection(name=...)` 不带
+        embedding_function → 建库时按 Chroma 默认 384 维写向量，而查询端按
+        `EMBEDDING_MODEL` 选 1536 维 → 维度冲突，异常被 router 吞成空结果。
+        """
+        try:
+            from .router import _build_embedding_fn as _router_embedding_fn
+        except ImportError:  # 直接以脚本方式运行
+            try:
+                from router import _build_embedding_fn as _router_embedding_fn  # type: ignore
+            except ImportError:
+                return None
+        model = os.getenv("EMBEDDING_MODEL", "default")
+        try:
+            return _router_embedding_fn(model)
+        except Exception as e:
+            logger.warning(f"embedding_fn_unavailable: {e}")
+            return None
 
     def initialize(self) -> bool:
         """初始化 ChromaDB 客户端和集合。"""
@@ -79,10 +131,15 @@ class ChromaImporter:
                 path=self.chroma_path,
                 settings=Settings(anonymized_telemetry=False),
             )
+            self.embedding_fn = self._build_embedding_fn()
             # 创建集合：payloads, howtohunt, wstg, hacktricks, nuclei, general
             for name in ("payloads", "howtohunt", "wstg", "hacktricks", "nuclei", "general"):
                 try:
-                    self.collections[name] = self.client.get_or_create_collection(name=name)
+                    self.collections[name] = self.client.get_or_create_collection(
+                        name=name,
+                        embedding_function=self.embedding_fn,
+                        metadata=dict(_CHROMA_COLLECTION_METADATA),
+                    )
                 except Exception as e:
                     logger.warning(f"Failed to create collection {name}: {e}")
 
@@ -97,7 +154,11 @@ class ChromaImporter:
         """获取或创建集合（自动降级到 general）。"""
         if name not in self.collections:
             try:
-                self.collections[name] = self.client.get_or_create_collection(name=name)
+                self.collections[name] = self.client.get_or_create_collection(
+                    name=name,
+                    embedding_function=self.embedding_fn,
+                    metadata=dict(_CHROMA_COLLECTION_METADATA),
+                )
             except Exception:
                 name = "general"
         return self.collections.get(name, self.collections.get("general"))
@@ -662,4 +723,5 @@ def main():
 
 
 if __name__ == "__main__":
+    _fix_windows_console_encoding()
     sys.exit(main())

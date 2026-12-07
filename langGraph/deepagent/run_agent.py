@@ -227,19 +227,70 @@ async def _check_browser(_executor) -> CheckResult:
         return CheckResult(_Status.WARN, "Browser (Playwright)", str(e)[:60], time.monotonic() - t)
 
 
-async def _check_proxy(executor) -> CheckResult:
-    t = time.monotonic()
-    try:
-        r = await asyncio.wait_for(executor.list_traffic(limit=1), timeout=5)
-        elapsed = time.monotonic() - t
-        if r.get("success"):
-            return CheckResult(_Status.OK, "Proxy (mitmproxy)", f"已连接 {executor.host}:{executor.proxy_port}", elapsed)
-        raise RuntimeError("not running")
-    except Exception:
-        elapsed = time.monotonic() - t
-        auto = executor.config.get("auto_start", False)
-        hint = "已配置自动启动" if auto else f"手动启动: mitmdump --listen-port {executor.proxy_port} --web-port {executor.api_port} --ssl-insecure -q"
-        return CheckResult(_Status.WARN, "Proxy (mitmproxy)", hint, elapsed)
+def _http_request_tool(client):
+    async def _call(method: str, url: str, params: dict = None, headers: dict = None,
+                    data: dict = None, json: dict = None, body: str = None,
+                    session: str = None, follow: bool = None, timeout: float = None,
+                    label: str = "") -> dict:
+        loop = asyncio.get_running_loop()
+        from functools import partial
+        fn = partial(client.request, method, url, params=params, headers=headers,
+                     data=data, json_body=json, content=body, session=session,
+                     follow=follow, timeout=timeout, label=label)
+        return await loop.run_in_executor(None, fn)
+    return _call
+
+
+def _http_history_tool(history):
+    async def _call(limit: int = 20, host: str = "", method: str = "",
+                    status: int = None, path_contains: str = "",
+                    since_minutes: int = None) -> dict:
+        loop = asyncio.get_running_loop()
+        from functools import partial
+        fn = partial(history.recent, limit=limit, host=host, method=method,
+                     status=status, path_contains=path_contains,
+                     since_minutes=since_minutes)
+        rows = await loop.run_in_executor(None, fn)
+        return {"count": len(rows), "requests": rows}
+    return _call
+
+
+def _http_history_detail_tool(history):
+    async def _call(id: int, include_body: bool = True) -> dict:
+        loop = asyncio.get_running_loop()
+        from functools import partial
+        fn = partial(history.get, id, include_body=include_body)
+        return await loop.run_in_executor(None, fn)
+    return _call
+
+
+def _http_fuzz_tool(client):
+    async def _call(url: str, param: str, payloads: list, method: str = "GET",
+                    body_type: str = "params", oracle: str = "any",
+                    baseline: str = "tsecagent_baseline", session: str = None,
+                    extra: dict = None, delay: float = 0) -> dict:
+        loop = asyncio.get_running_loop()
+        from functools import partial
+        fn = partial(client.fuzz, url, param, payloads, method=method,
+                     body_type=body_type, oracle=oracle, baseline=baseline,
+                     session=session, extra_params=extra, delay=delay)
+        return await loop.run_in_executor(None, fn)
+    return _call
+
+
+async def _check_http(executor) -> CheckResult:
+    """HTTP SDK 自检：探活可选代理，不通就标记为直连。"""
+    start_t = time.time()
+    client = executor.http
+    target = client.proxy
+    if not target:
+        elapsed = time.time() - start_t
+        return CheckResult(_Status.OK, "HTTP SDK", "直连（未配置代理）", elapsed)
+    ok = probe_proxy(target)
+    elapsed = time.time() - start_t
+    if ok:
+        return CheckResult(_Status.OK, "HTTP SDK", f"代理可用 {target}", elapsed)
+    return CheckResult(_Status.WARN, "HTTP SDK", f"代理不可达 {target}，已回退直连", elapsed)
 
 
 async def _check_knowledge(executor) -> CheckResult:
@@ -277,14 +328,14 @@ async def run_all_checks(executors: dict, llm) -> list[CheckResult]:
         _check_python(executors["python"]),
         _check_terminal(executors["terminal"]),
         _check_browser(executors["browser"]),
-        _check_proxy(executors["proxy"]),
+        _check_http(executors["python"]),
         _check_knowledge(executors["knowledge"]),
         _check_recon(),
         return_exceptions=True,
     )
     out = []
     names = ["LLM", "Python Executor", "Terminal Executor",
-             "Browser", "Proxy", "Knowledge", "Recon"]
+             "Browser", "HTTP SDK", "Knowledge", "Recon"]
     for i, r in enumerate(results):
         if isinstance(r, BaseException):
             out.append(CheckResult(_Status.FAIL, names[i], str(r)[:70]))
@@ -297,12 +348,358 @@ async def run_all_checks(executors: dict, llm) -> list[CheckResult]:
 # 工具字典构建
 # ──────────────────────────────────────────────────────────────
 
+def _skill_get_tool():
+    """skill_get：读技能手册，可选把步骤展开成本轮任务。"""
+    async def _call(id: str = "", apply: bool = False, ctx: dict = None) -> dict:
+        from deepagent import skill_lib
+        sid = str(id or "").strip()
+        out = skill_lib.describe(sid)
+        if out.get("ok"):
+            out["catalog"] = skill_lib.catalog(600)
+            if apply:
+                out["tasks"] = skill_lib.expand(sid, dict(ctx or {}))
+        return out
+    return _call
+
+
+def _verify_session_tool(client):
+    async def _call(url: str = "", session: str = "auth", candidates: list = None) -> dict:
+        from deepagent import semantics
+        loop = asyncio.get_running_loop()
+        from functools import partial
+        return await loop.run_in_executor(None, partial(
+            semantics.verify_session, client, url, session or "auth",
+            candidates=[str(c) for c in (candidates or [])] or None))
+    return _call
+
+
+def _enumerate_actions_tool(client):
+    async def _call(url: str = "", session: str = "", follow: bool = True) -> dict:
+        from deepagent import semantics
+        loop = asyncio.get_running_loop()
+        from functools import partial
+        return await loop.run_in_executor(None, partial(
+            semantics.enumerate_actions, client, url, session or "", follow=bool(follow)))
+    return _call
+
+
+def _http_surface_tool(client):
+    async def _call(url: str, depth: int = 1, max_pages: int = 6) -> dict:
+        import asyncio
+        from functools import partial
+        return await asyncio.get_running_loop().run_in_executor(
+            None, partial(client.surface, url, depth=depth, max_pages=max_pages))
+    return _call
+
+
+def _probe_param_tool(client):
+    """参数编码变体矩阵：明文/urlencode/base64/hex/序列化逐个试。"""
+    async def _call(url: str, param: str, value: str, method: str = "GET",
+                    session: str = None, extra: dict = None,
+                    baseline_len: int = 0, max_variants: int = 8,
+                    raw: str = "", baseline_raw: str = "") -> dict:
+        from deepagent import param_probe
+        import asyncio
+        from functools import partial
+        if str(raw or "").strip():
+            fn = partial(param_probe.probe_raw, raw, param, value,
+                         baseline_raw=str(baseline_raw or ""),
+                         max_variants=int(max_variants or 8))
+        else:
+            fn = partial(param_probe.probe, client, url, param, value,
+                         method=method, session=session or "", extra=extra,
+                         baseline_len=int(baseline_len or 0),
+                         max_variants=int(max_variants or 8))
+        return await asyncio.get_running_loop().run_in_executor(None, fn)
+    return _call
+
+
+def _caido_replay_tool(client):
+    """用 Caido 原文重放（可字面替换字段），保留 Cookie/CSRF/编码。"""
+    async def _call(url: str, raw: str = "", replace_from: str = "",
+                    replace_to: str = "", method: str = "", since_minutes: int = 240,
+                    direct: bool = False, timeout: float = 25.0) -> dict:
+        from deepagent import caido_replay
+        import asyncio
+        from functools import partial
+        rules = [(replace_from, replace_to)] if replace_from else []
+        return await asyncio.get_running_loop().run_in_executor(
+            None, partial(caido_replay.replay, url, raw=str(raw or ""),
+                          replace=rules, method=str(method or ""),
+                          since_minutes=int(since_minutes or 240),
+                          direct=bool(direct), timeout=float(timeout or 25.0)))
+    return _call
+
+
+def _flow_query_tool():
+    """查 Caido 真实流量，并把响应解析成事实入库（认证态/兜底页基线/参数名/错误签名）。"""
+    async def _call(path_contains: str = "", method: str = "", status: int = 0,
+                    host: str = "", limit: int = 10, since_minutes: int = 0,
+                    with_raw: bool = False) -> dict:
+        from deepagent import caido_facts
+        from deepagent.mcp.executors.caido_history import CaidoHistory
+        import asyncio
+
+        def _sync() -> dict:
+            hist = CaidoHistory()
+            rows = hist.recent(limit=max(1, min(int(limit or 10), 40)), host=host,
+                               method=method, status=int(status or 0) or None,
+                               path_contains=path_contains,
+                               since_minutes=int(since_minutes or 0) or None)
+            if not rows:
+                return {"ok": True, "flows": [], "facts": [], "probe": "没有匹配的 Caido 流量"}
+            flows = []
+            for row in rows:
+                raw = hist.get(int(row["id"])) if (with_raw or len(rows) <= 6) else {}
+                flows.append(caido_facts.parse_raw_pair(
+                    str((raw or {}).get("request") or ""),
+                    str((raw or {}).get("response") or ""), flow_id=row.get("id")))
+            store = caido_facts.for_session()
+            added = store.ingest_flows(flows)
+            store.save()
+            return {"ok": True, "flows": rows[:12],
+                    "facts": [f.to_dict() for f in store.all()[:12]],
+                    "facts_added": added,
+                    "probe": f"查到 {len(flows)} 条流量，新增 {added} 条事实"}
+        return await asyncio.get_running_loop().run_in_executor(None, _sync)
+    return _call
+
+
+def _response_diff_tool(client):
+    """一次比较同一入口的多形态响应，给出哪种编码/路径有效。"""
+    async def _call(url: str = "", param: str = "", variants: list = None,
+                    method: str = "GET", session: str = "", tolerance: int = -1,
+                    max_variants: int = 8, timeout: float = 15.0) -> dict:
+        from deepagent import response_diff
+        import asyncio
+        from functools import partial
+        out = await asyncio.get_running_loop().run_in_executor(
+            None, partial(response_diff.run, client, url,
+                          [str(v) for v in (variants or [])] or None,
+                          param=str(param or ""), method=str(method or "GET"),
+                          session=str(session or ""), timeout=float(timeout or 15.0),
+                          tolerance=int(tolerance) if int(tolerance) >= 0 else None,
+                          max_variants=int(max_variants or 8)))
+        if isinstance(out, dict):
+            out["render"] = response_diff.render(out)
+        return out
+    return _call
+
+
+
+
+def _login_session_tool(client):
+    """login_session：登录并用「新 Cookie + 受保护页 200」判定会话是否真的建立。"""
+    async def _call(login_url: str = "", user: str = "", password: str = "",
+                    session: str = "auth", verify_url: str = "",
+                    user_field: str = "", pass_field: str = "") -> dict:
+        from deepagent import session_login
+        loop = asyncio.get_running_loop()
+        from functools import partial
+        fn = partial(session_login.login, client,
+                     login_url=str(login_url or ""), user=str(user or ""),
+                     password=str(password or ""), session=str(session or "auth"),
+                     verify_url=str(verify_url or ""),
+                     user_field=str(user_field or ""), pass_field=str(pass_field or ""))
+        return await loop.run_in_executor(None, fn)
+    return _call
+
+
+def _confirm_tool(client, kind: str):
+    """确证工具工厂（run_agent 版）：返回 confirmed/refuted/inconclusive + 证据。
+
+    参数必须写成显式签名——MetaExecutor 按签名过滤参数，`**kw` 会让参数全被丢掉。
+    """
+    from deepagent import confirm as _confirm
+
+    async def _call(url: str = "", param: str = "", value: str = "/flag",
+                    method: str = "GET", session: str = "", session_auth: str = "auth",
+                    session_anon: str = "", field: str = "file") -> dict:
+        import asyncio
+        from functools import partial
+        if kind == "file_read":
+            fn = partial(_confirm.confirm_file_read, client, str(url or ""),
+                         str(param or ""), str(value or "/flag"),
+                         method=str(method or "GET"), session=str(session or ""))
+        elif kind == "sqli":
+            fn = partial(_confirm.confirm_sqli, client, str(url or ""),
+                         str(param or ""), method=str(method or "GET"),
+                         session=str(session or ""))
+        elif kind == "idor":
+            fn = partial(_confirm.confirm_idor, client, str(url or ""),
+                         str(param or "id"), method=str(method or "GET"),
+                         session_auth=str(session_auth or "auth"),
+                         session_anon=str(session_anon or ""))
+        else:
+            fn = partial(_confirm.confirm_upload, client, str(url or ""),
+                         field=str(field or "file"), method=str(method or "POST"),
+                         session=str(session or ""))
+        out = await asyncio.get_running_loop().run_in_executor(None, fn)
+        if isinstance(out, dict):
+            out["render"] = _confirm.render(out)
+        return out
+    return _call
+
+
+def _cred_spray_tool(client):
+    """弱口令/字典爆破：产品默认口令 → 小字典 → 中字典，命中/锁定即停。"""
+    async def _call(url: str = "", mode: str = "small", product: str = "",
+                    max_attempts: int = 50, delay: float = 0.4,
+                    session: str = "cred_spray") -> dict:
+        import asyncio
+        from functools import partial
+        from deepagent import cred_spray
+
+        def _run() -> dict:
+            surface = {}
+            if url:
+                try:
+                    res = client.surface(url, depth=1, max_pages=3) or {}
+                    surface = {
+                        "target": url,
+                        "forms": [f for f in (res.get("forms") or []) if isinstance(f, dict)],
+                        "routes": [{"url": str(e.get("url") or ""), "method": "GET"}
+                                   for e in (res.get("verified_entries") or []) if isinstance(e, dict)],
+                        "actions": list(res.get("actions") or []),
+                    }
+                except Exception:  # noqa: BLE001
+                    surface = {}
+            if not surface or not (surface.get("forms") or surface.get("routes")):
+                surface = {"target": url,
+                           "routes": [{"url": url, "method": "GET"}] if url else [],
+                           "forms": []}
+            return cred_spray.spray_surface(
+                client, surface, mode=mode, product=product,
+                delay=max(0.0, float(delay or 0.4)),
+                max_attempts=int(max_attempts or 50), session=session or "cred_spray",
+            )
+
+        return await asyncio.get_running_loop().run_in_executor(None, _run)
+    return _call
+
+
+def _webshell_exec_tool(client):
+    """webshell_exec：在已落地的 webshell 上执行命令（授权范围内使用）。"""
+    async def _call(url: str, cmd: str = "id", param: str = "cmd",
+                    method: str = "GET", session: str = "", timeout: float = 20) -> dict:
+        import asyncio
+        from functools import partial
+        from urllib.parse import quote
+
+        def _run() -> dict:
+            if (method or "GET").upper() == "POST":
+                res = client.request("POST", url, data={param or "cmd": cmd},
+                                     session=session or None, timeout=timeout)
+            else:
+                sep = "&" if "?" in url else "?"
+                res = client.request("GET", f"{url}{sep}{quote(param or 'cmd')}={quote(cmd)}",
+                                     session=session or None, timeout=timeout)
+            out = dict(res or {})
+            out["cmd"] = cmd
+            out["output"] = str(out.get("text") or "")[:4000]
+            return out
+
+        return await asyncio.get_running_loop().run_in_executor(None, partial(_run))
+    return _call
+
+
+def _framework_probe_tool(client):
+    """框架专属目录探测：识别框架后只打它的特征路径（不是通用字典盲扫）。"""
+    async def _call(url: str = "", product: str = "", max_paths: int = 24) -> dict:
+        import asyncio
+        from functools import partial
+        from deepagent import framework_paths as fp
+
+        def _run() -> dict:
+            from urllib.parse import urlparse
+            import uuid
+
+            home: dict = {}
+            try:
+                home = client.request("GET", url, follow=True, save=False,
+                                      label="framework_detect") or {}
+            except Exception:  # noqa: BLE001
+                home = {}
+            base = ""
+            for cand in (str(home.get("final_url") or ""), url):
+                p = urlparse(cand or "")
+                if p.scheme and p.netloc:
+                    base = f"{p.scheme}://{p.netloc}"
+                    break
+            base = base or url
+            baseline = 0
+            try:
+                r0 = client.request("GET", f"{base}/__dsec_{uuid.uuid4().hex[:8]}__",
+                                    follow=True, save=False, label="framework_soft404")
+                if int(r0.get("status") or 0) == 200 and int(r0.get("len") or 0) > 0:
+                    baseline = int(r0.get("len") or 0)
+            except Exception:  # noqa: BLE001
+                baseline = 0
+            headers = home.get("headers") if isinstance(home.get("headers"), dict) else {}
+            cookie_hdr = ""
+            for k, v in (headers or {}).items():
+                if str(k).lower() == "set-cookie":
+                    cookie_hdr = v if isinstance(v, str) else "; ".join(str(x) for x in v)
+
+            if product:
+                r = fp.probe(client, base, product, max_paths=max_paths, delay=0.05,
+                             session="fw", soft404_baseline=baseline)
+                out = {
+                    "ok": bool(r.get("ok")),
+                    "products": [{"id": r.get("product"), "name": r.get("name"),
+                                  "score": 0, "signals": ["manual"]}],
+                    "probes": [r],
+                    "hits": [{**h, "product": r.get("product"),
+                              "product_name": r.get("name")} for h in (r.get("hits") or [])],
+                    "forbidden": [{**h, "product": r.get("product"),
+                                   "product_name": r.get("name")}
+                                  for h in (r.get("forbidden") or [])],
+                    "probe": r.get("probe") or "",
+                    "stats": {**(r.get("stats") or {}), "products": 1,
+                              "paths_tried": int((r.get("stats") or {}).get("tried") or 0)},
+                }
+            else:
+                out = fp.detect_and_probe(
+                    client, base, text=str(home.get("text") or ""), headers=headers,
+                    cookies=cookie_hdr, server=str((headers or {}).get("server") or ""),
+                    surface={"target": base, "routes": [],
+                             "soft404": {"known": baseline > 0, "baseline": baseline,
+                                         "note": "framework"}},
+                    max_products=2, max_paths=max_paths, session="fw",
+                )
+            try:
+                fp.record(url, out)
+            except Exception:  # noqa: BLE001
+                pass
+            return out
+
+        return await asyncio.get_running_loop().run_in_executor(None, _run)
+    return _call
+
+
+def _filter_profile_tool(client):
+    async def _call(url: str, param: str, method: str = "GET", body_type: str = "params",
+                    payloads: list = None, session: str = None, delay: float = 0.2) -> dict:
+        import asyncio
+        from functools import partial
+        fn = partial(client.filter_profile, url, param, method=method, body_type=body_type,
+                     payloads=payloads, session=session, delay=delay)
+        return await asyncio.get_running_loop().run_in_executor(None, fn)
+    return _call
+
+
+def _known_chain_tool():
+    async def _call(product: str, version: str = "", limit: int = 5) -> dict:
+        from deepagent.knowledge.known_chains import lookup
+        return lookup(product, version=version, limit=limit)
+    return _call
+
+
 def _build_tools(executors: dict) -> dict:
     """将执行器方法映射为 DeepAgent 工具字典。"""
     py = executors["python"]
     sh = executors["terminal"]
     br = executors["browser"]
-    px = executors["proxy"]
     kn = executors["knowledge"]
 
     return {
@@ -316,10 +713,28 @@ def _build_tools(executors: dict) -> dict:
         "browser_get_content":  br.get_content,
         "browser_screenshot":   br.screenshot,
         # 代理流量分析
-        "proxy_list_traffic":   px.list_traffic,
-        "proxy_get_flow":       px.get_flow,
-        "proxy_clear_traffic":  px.clear_traffic,
-        "proxy_replay_flow":    px.replay_flow,
+        "http_request":         _http_request_tool(executors["python"].http),
+        "http_fuzz":            _http_fuzz_tool(executors["python"].http),
+        "http_history":         _http_history_tool(executors["python"].caido),
+        "http_history_detail":  _http_history_detail_tool(executors["python"].caido),
+        "http_surface":         _http_surface_tool(executors["python"].http),
+        "probe_param":          _probe_param_tool(executors["python"].http),
+        "verify_session":       _verify_session_tool(executors["python"].http),
+        "login_session":        _login_session_tool(executors["python"].http),
+        "enumerate_actions":    _enumerate_actions_tool(executors["python"].http),
+        "cred_spray":           _cred_spray_tool(executors["python"].http),
+        "caido_replay":         _caido_replay_tool(executors["python"].http),
+        "flow_query":           _flow_query_tool(),
+        "response_diff":        _response_diff_tool(executors["python"].http),
+        "skill_get":            _skill_get_tool(),
+        "confirm_file_read":    _confirm_tool(executors["python"].http, "file_read"),
+        "confirm_sqli":         _confirm_tool(executors["python"].http, "sqli"),
+        "confirm_idor":         _confirm_tool(executors["python"].http, "idor"),
+        "confirm_upload":       _confirm_tool(executors["python"].http, "upload"),
+        "framework_probe":      _framework_probe_tool(executors["python"].http),
+        "webshell_exec":        _webshell_exec_tool(executors["python"].http),
+        "filter_profile":       _filter_profile_tool(executors["python"].http),
+        "known_chain":          _known_chain_tool(),
         # 知识库
         "knowledge_search":     kn.search,
         "knowledge_get_detail": kn.get_detail,
@@ -374,6 +789,7 @@ async def main() -> None:
 
     # ── 加载配置 ─────────────────────────────────────────────
     from deepagent.mcp.config import load_config
+    from deepagent.mcp.executors import probe_proxy
     config = load_config()
 
     # ── 构建 LLM ─────────────────────────────────────────────
@@ -392,20 +808,19 @@ async def main() -> None:
     print(f"  模型   : {model_name}")
     print(f"  接入点 : {_base_url}")
     print(f"  Key    : {_key_masked}")
-    print(f"  代理   : {config['proxy'].get('caido_url') or '未启用'}")
+    print(f"  代理   : {config['http'].get('proxy') or '未启用'}")
     print(f"  知识库 : {config['knowledge']['chroma_path']}")
     print(f"  线程ID : {args.thread_id}  最大轮次: {args.max_iter}")
 
     # ── 初始化执行器 ─────────────────────────────────────────
     from deepagent.mcp.executors import (
         PythonExecutor, TerminalExecutor, BrowserExecutor,
-        ProxyExecutor,    KnowledgeExecutor,
+        KnowledgeExecutor,
     )
     executors = {
-        "python":    PythonExecutor(config["python"]),
+        "python":    PythonExecutor({**config["python"], "http": config["http"]}),
         "terminal":  TerminalExecutor(config["terminal"]),
         "browser":   BrowserExecutor(config["browser"]),
-        "proxy":     ProxyExecutor(config["proxy"]),
         "knowledge": KnowledgeExecutor(config["knowledge"]),
     }
 
@@ -521,9 +936,14 @@ async def main() -> None:
             await executors["browser"].close()
         except Exception:
             pass
+        # 关闭持久终端会话（powershell.exe / tmux）
+        try:
+            executors["terminal"].close()
+        except Exception:
+            pass
         # 停止托管的 mitmproxy（若为 auto_start 模式）
         try:
-            executors["proxy"].stop()
+            executors["python"].http.close()
         except Exception:
             pass
 

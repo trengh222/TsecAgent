@@ -176,6 +176,11 @@ metadata:
 | 越权 / 支付 / 密码重置 / 会话 / API 鉴权 | `references/web-logic-auth.md` |
 | CORS / GraphQL / HTTP 走私 / WebSocket / OAuth | `references/web-modern-protocols.md` |
 | 供应链 / 云配置 / 容器 / CI/CD / 框架 CVE | `references/web-deployment-security.md` |
+| 攻击面测绘（路由语法 / 死路由账本 / 404 语义 / 信息增益）| `references/web-surface-mapping.md` |
+| 认证面测绘（登录入口枚举 / 验证码机制实验 / 默认口令 / 认证后链）| `references/web-auth-surface.md` |
+| 参与策略（先画像→公开链情报→前提缺口→身份象限→过滤器指纹→链式推进）| `references/web-engagement-strategy.md` |
+| 产品情报（版本来源 / known_chain 用法 / 版本对不上 / 白盒 grep sink）| `references/web-product-intel.md` |
+| 过滤器与 WAF（filter_profile 三步测绘 / 语法族矩阵 / 判定纪律）| `references/web-filter-bypass.md` |
 
 ### AI/LLM 安全（按 GAARM 阶段）
 

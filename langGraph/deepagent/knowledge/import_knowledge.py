@@ -38,12 +38,14 @@ sys.path.insert(0, str(project_root))
 
 from deepagent.knowledge.viking import VikingKnowledgeBackend
 from deepagent.knowledge.router import KnowledgeRouter
+from deepagent.knowledge.paths import default_chroma_path
 import structlog
 
 logger = structlog.get_logger(__name__)
 
 REFERENCE_DIR = Path(__file__).parent / "reference"
-CHROMA_PATH = str(Path(__file__).parent.parent / ".chromadb")
+# L6：与 import_to_chromadb / KnowledgeExecutor 共用同一路径解析
+CHROMA_PATH = default_chroma_path()
 
 # 切割参数
 _MAX_CHUNK_CHARS = 800  # 每个块最大字符数（适配向量嵌入）
@@ -348,8 +350,13 @@ def import_with_chunking(
             if not chunks:
                 continue
 
-            for title, content in chunks:
-                uri = f"{viking.CATEGORY_URI_MAP.get(category, 'viking://resources/')}{fp.relative_to(source_dir).with_suffix('.chunk.md')}"
+            for idx, (title, content) in enumerate(chunks):
+                # L6：同一文件的所有块原本都映射到 `<文件名>.chunk.md`，
+                # 后写的块直接覆盖前一块（wstg/hacktricks/nuclei 都中招）。
+                # 块序号进 URI，块之间、同名不同目录的文件之间都不再互相覆盖。
+                stem = fp.relative_to(source_dir).with_suffix("")
+                prefix = viking.CATEGORY_URI_MAP.get(category, 'viking://resources/')
+                uri = f"{prefix}{stem}.chunk{idx:04d}.md"
                 _import_chunk_to_viking(viking, uri, title, content, category)
                 total_chunks += 1
 
@@ -367,8 +374,14 @@ def _import_chunk_to_viking(viking: VikingKnowledgeBackend, uri: str, title: str
     try:
         workspace_root = Path(viking.data_path).expanduser()
         # URI 转本地路径
-        # viking://resources/Category/sub/path -> workspace/resources/Category/sub/
-        rel_path = uri.replace("viking://", "").rstrip("/").split("/")[-1]
+        # viking://resources/Category/sub/path -> workspace/resources/Category/sub/path
+        # L6：保留子目录结构，避免不同目录下的同名文件落盘到同一路径。
+        rel_path = uri.replace("viking://", "").rstrip("/")
+        marker = f"resources/{category}/"
+        if marker in rel_path:
+            rel_path = rel_path.split(marker, 1)[1]
+        else:
+            rel_path = rel_path.split("/")[-1]
         target_file = workspace_root / "resources" / category / rel_path
         target_file.parent.mkdir(parents=True, exist_ok=True)
         target_file.write_text(f"# {title}\n\n{content}", encoding="utf-8")

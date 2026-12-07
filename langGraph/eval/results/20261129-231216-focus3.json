@@ -1,0 +1,270 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "focus3",
+    "repeat": 3,
+    "started": "2026-11-29T23:12:16"
+  },
+  "runs": [
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-11752",
+      "ok": true,
+      "detail": "artifact=Y",
+      "stop_reason": "goal_achieved",
+      "artifact": "NSSCTF{local-param-hunt-ok}",
+      "report_len": 5323,
+      "duration": 202.7,
+      "rounds": 4,
+      "questions": 0,
+      "question_kinds": [],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "execute_shell",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "known_chain",
+        "probe_param"
+      ],
+      "tool_calls": 298,
+      "tokens": {
+        "in": 92195,
+        "out": 19647,
+        "cache": 38400
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 4,
+          "in": 55480,
+          "out": 8563,
+          "cache": 20352,
+          "chars": 118065
+        },
+        "reflector": {
+          "calls": 4,
+          "in": 10255,
+          "out": 5689,
+          "cache": 4992,
+          "chars": 23801
+        },
+        "ste": {
+          "calls": 4,
+          "in": 1649,
+          "out": 1028,
+          "cache": 128,
+          "chars": 3900
+        },
+        "refuter": {
+          "calls": 5,
+          "in": 21568,
+          "out": 1608,
+          "cache": 12928,
+          "chars": 51159
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 3135,
+          "out": 2758,
+          "cache": 0,
+          "chars": 6138
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "cred_spray_found": 2,
+        "auth_session_from_cred_spray": 1,
+        "post_login_enum_fetched": 1,
+        "questions_suppressed_after_cred_hit": 3,
+        "duplicate_task_skipped": 3
+      },
+      "interrupted": ""
+    },
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-14545",
+      "ok": true,
+      "detail": "artifact=Y",
+      "stop_reason": "goal_achieved",
+      "artifact": "NSSCTF{local-param-hunt-ok}",
+      "report_len": 5311,
+      "duration": 141.0,
+      "rounds": 5,
+      "questions": 0,
+      "question_kinds": [],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "execute_python",
+        "execute_shell",
+        "http_fuzz",
+        "http_request",
+        "http_surface"
+      ],
+      "tool_calls": 316,
+      "tokens": {
+        "in": 90061,
+        "out": 21615,
+        "cache": 40832
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 5,
+          "in": 65711,
+          "out": 10088,
+          "cache": 32256,
+          "chars": 140866
+        },
+        "reflector": {
+          "calls": 5,
+          "in": 11753,
+          "out": 6438,
+          "cache": 5248,
+          "chars": 27111
+        },
+        "ste": {
+          "calls": 5,
+          "in": 1978,
+          "out": 1310,
+          "cache": 128,
+          "chars": 4715
+        },
+        "refuter": {
+          "calls": 2,
+          "in": 6690,
+          "out": 581,
+          "cache": 3200,
+          "chars": 15792
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 3661,
+          "out": 2711,
+          "cache": 0,
+          "chars": 7559
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        },
+        "scenario": {
+          "calls": 1,
+          "in": 160,
+          "out": 486,
+          "cache": 0,
+          "chars": 355
+        }
+      },
+      "events": {
+        "cred_spray_found": 2,
+        "auth_session_from_cred_spray": 1,
+        "post_login_enum_fetched": 1,
+        "questions_suppressed_after_cred_hit": 3,
+        "rounds_converge_suppressed": 2,
+        "planner_invalid_output": 1,
+        "duplicate_task_skipped": 2
+      },
+      "interrupted": ""
+    },
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-55652",
+      "ok": false,
+      "detail": "error: ConnectionClosedError(Close(code=1011, reason='keepalive ping timeout'), Close(code=1011, reason='keepalive ping timeout'), True) artifact=N stop=-≠goal_achieved",
+      "stop_reason": "",
+      "artifact": "",
+      "report_len": 0,
+      "duration": 81.0,
+      "rounds": 3,
+      "questions": 1,
+      "question_kinds": [
+        "scope"
+      ],
+      "answers_sent": 0,
+      "dones": 0,
+      "tools": [
+        "cred_spray",
+        "execute_shell",
+        "framework_probe",
+        "http_request",
+        "http_surface",
+        "known_chain"
+      ],
+      "tool_calls": 193,
+      "tokens": {
+        "in": 49873,
+        "out": 11546,
+        "cache": 26240
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 3,
+          "in": 40715,
+          "out": 6654,
+          "cache": 22144,
+          "chars": 86157
+        },
+        "reflector": {
+          "calls": 3,
+          "in": 7839,
+          "out": 4065,
+          "cache": 3968,
+          "chars": 18248
+        },
+        "ste": {
+          "calls": 3,
+          "in": 1211,
+          "out": 826,
+          "cache": 128,
+          "chars": 2876
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "cred_spray_found": 2,
+        "auth_session_from_cred_spray": 1,
+        "post_login_enum_fetched": 1,
+        "questions_suppressed_after_cred_hit": 2,
+        "duplicate_task_skipped": 2
+      },
+      "interrupted": "error: ConnectionClosedError(Close(code=1011, reason='keepalive ping timeout'), Close(code=1011, reason='keepalive ping timeout'), True)"
+    }
+  ],
+  "summary": {
+    "chanzhi-28935": {
+      "runs": 3,
+      "pass": 2,
+      "pass_rate": 0.667,
+      "median_duration": 141.0,
+      "median_rounds": 4.0,
+      "median_tokens_in": 90061.0,
+      "median_tokens_out": 19647.0,
+      "median_cache_hit": 38400.0,
+      "avg_questions": 0.33,
+      "stops": [
+        "-",
+        "goal_achieved"
+      ]
+    }
+  }
+}

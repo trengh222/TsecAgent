@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>TsecAgent</title>
+<link rel="stylesheet" href="/static/app.css?v=20261204s10" />
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="side-top">
+      <div class="brand">TsecAgent</div>
+      <button id="newChat" class="btn primary">＋ 新任务</button>
+    </div>
+    <div id="sessions" class="sessions"></div>
+    <div class="side-foot">
+      <span id="conn" class="conn off">未连接</span>
+      <button id="clearMem" class="btn ghost" title="清空服务端会话记忆">清记忆</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="top">
+      <div class="title" id="title">新任务</div>
+      <div class="top-right">
+        <span class="pill" id="runPill">空闲</span>
+        <button id="stopBtn" class="btn danger" disabled>停止</button>
+      </div>
+    </header>
+
+    <div id="stream" class="stream">
+      <div class="welcome" id="welcome">
+        <h1>授权目标的自主渗透测试</h1>
+        <p>输入目标与要求，例如：<code>对 http://127.0.0.1:28935/ 做渗透测试，拿到后台 flag</code></p>
+        <p class="dim">提示：卡点会以卡片形式向你提问；回答后在同一轮里继续，不会重扫。</p>
+      </div>
+    </div>
+
+    <footer class="composer-wrap">
+      <div class="composer" id="composer">
+        <textarea id="input" rows="1" placeholder="输入目标，或追问本轮结果…" autocomplete="off"></textarea>
+        <button id="send" class="send-btn" title="发送（Enter）" disabled>
+          <svg class="send-ic" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <path d="M12 19V5M12 5l-6 6M12 5l6 6" fill="none" stroke="currentColor"
+                  stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
+      </div>
+      <div class="composer-hint">
+        <span class="hint-left">
+          <span id="composerHint">Enter 发送 · Shift+Enter 换行</span>
+          <label class="iter" title="本次任务最多跑几轮">
+            <span>轮数</span>
+            <select id="maxIter">
+              <option>2</option><option selected>3</option><option>5</option><option>8</option>
+            </select>
+          </label>
+        </span>
+        <span id="composerState" class="dim"></span>
+      </div>
+    </footer>
+  </main>
+</div>
+
+<script type="module" src="/static/js/main.js?v=20261204s10"></script>
+</body>
+</html>

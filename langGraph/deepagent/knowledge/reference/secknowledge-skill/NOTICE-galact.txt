@@ -1,0 +1,11 @@
+本目录下 web-surface-mapping.md 与 web-auth-surface.md 的方法论骨架改编自
+galact-byte/galact-Skills（https://github.com/galact-byte/galact-Skills）中的
+skills/recognize-attack-surface 与 skills/hunt-auth-bypass。
+
+上游许可是自定义的「源可用」许可，不是 MIT/OSI 开源许可：
+- 允许：合法授权范围内的渗透测试、CTF、教学与研究；
+- 禁止：未授权用途、对外售卖、以付费服务形式转售；
+- 上游保留其第三方 MIT 权利声明。
+
+本仓库对上述内容做了重写与裁剪（中文、结合本项目靶场实测），仅用于授权测试场景。
+上游原始文件未随仓库分发；如需完整版本请从上游仓库获取。

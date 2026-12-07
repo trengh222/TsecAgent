@@ -1,0 +1,118 @@
+
+  DeepAgent Chat Server
+  http://127.0.0.1:8012
+
+INFO:     127.0.0.1:27334 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:7464 - "GET /?s=flow1207090712 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:7464 - "GET /static/app.css?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:7966 - "GET /static/js/main.js?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:7464 - "GET /static/js/render.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:7966 - "GET /static/js/ws.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:7966 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:36699 - "GET /?s=flow1207090712 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:36699 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:65038 - "GET /?s=flow1207090712 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65038 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:24582 - "GET /?s=flow1207090712 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:24582 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:30695 - "GET /?s=flow1207090712 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:30695 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:32444 - "GET /?s=flow1207090712 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:32444 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:15525 - "GET /?s=flow1207090712 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:15525 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:2906 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38494 - "GET /?s=flow1207093123 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:38494 - "GET /static/app.css?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:9578 - "GET /static/js/main.js?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:15820 - "GET /static/js/ws.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54608 - "GET /static/js/render.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:15820 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:7154 - "GET /?s=flow1207093123 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:7154 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:58040 - "GET /?s=flow1207093123 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58040 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:41481 - "GET /?s=flow1207093123 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:41481 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:36362 - "GET /?s=flow1207093123 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:36362 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:51776 - "GET /?s=flow1207093123 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51776 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:45438 - "GET /?s=flow1207094222 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:45438 - "GET /static/app.css?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:27113 - "GET /static/js/main.js?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:27113 - "GET /static/js/ws.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:45438 - "GET /static/js/render.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:45438 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:45029 - "GET /?s=flow1207094222 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:45029 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:62143 - "GET /?s=flow1207094222 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62143 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:19298 - "GET /?s=flow1207094222 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:19298 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:45177 - "GET /?s=flow1207094222 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:1525 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:63247 - "GET /?s=flow1207094222 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63247 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:10093 - "GET /?s=flow1207094222 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:10093 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:64787 - "GET /?s=flow1207094222 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:64787 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:8996 - "GET /?s=flow1207094959 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:8996 - "GET /static/app.css?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43937 - "GET /static/js/main.js?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:8996 - "GET /static/js/render.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43937 - "GET /static/js/ws.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:43937 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:25745 - "GET /?s=flow1207094959 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:25745 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:44094 - "GET /?s=flow1207094959 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:44094 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:42572 - "GET /?s=flow1207094959 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:42572 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:11664 - "GET /?s=flow1207094959 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:11664 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:22410 - "GET /?s=flow1207094959 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:22410 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:57303 - "GET /?s=flow1207094959 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57303 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:47494 - "GET /?s=flow1207094959 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47494 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:32120 - "GET /?s=flow1207094959 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:32120 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:22912 - "GET /?s=flow1207094959 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:22912 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:61632 - "GET /?s=flow1207094959 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61632 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:7799 - "GET /?s=flow1207100159 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:7799 - "GET /static/app.css?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:9731 - "GET /static/js/main.js?v=20261204s10 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:9731 - "GET /static/js/ws.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:7799 - "GET /static/js/render.js HTTP/1.1" 200 OK
+INFO:     127.0.0.1:9731 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:47488 - "GET /?s=flow1207100159 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:47488 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:51916 - "GET /?s=flow1207100159 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51916 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:18800 - "GET /?s=flow1207100159 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:18800 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:12155 - "GET /?s=flow1207100159 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:12155 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:53735 - "GET /?s=flow1207100159 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:53735 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:63183 - "GET /?s=flow1207100159 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:63183 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:4722 - "GET /?s=flow1207100159 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:4722 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:3300 - "GET /?s=flow1207100159 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:3300 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:18648 - "GET /?s=flow1207100159 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:18648 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:62340 - "GET /?s=flow1207100159 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62340 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:28439 - "GET / HTTP/1.0" 200 OK
+INFO:     127.0.0.1:39266 - "GET /favicon.ico HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:39305 - "GET /static/js/main.js?v=20261204s10 HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:63552 - "GET /static/js/render.js HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:35198 - "GET /static/js/ws.js HTTP/1.1" 304 Not Modified
+INFO:     127.0.0.1:25105 - "GET /static/js/main.js?v=20261204s10 HTTP/1.1" 304 Not Modified

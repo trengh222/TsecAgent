@@ -1,0 +1,1 @@
+对 http://node4.anna.nssnode.cn:26506/ 做渗透测试，拿到后台 flag（形如 NSSCTF{...}）。已知：这是蝉知 7.7；后台登录 /admin.php?m=user&f=login 的账号是 admin，口令 12345（我已验证可登录，别再爆破浪费请求）。登录后后台文件读取入口是 m=ui&f=downloadtheme，参数 theme 的值要传 base64：/flag 的 base64 是 L2ZsYWc=。请直接用这个会话把 flag 读出来并确证，然后给我结论。

@@ -1,0 +1,86 @@
+﻿import pathlib, ast
+
+src = pathlib.Path("langGraph/deepagent/graph.py").read_text(encoding="utf-8")
+X = src.replace("\n", "\\n")
+print("original chars", len(src), "lines", src.count("\n")+1, "X chars", len(X), "X backslash-n", X.count("\\n"))
+
+out = []
+i = 0
+n = len(X)
+state = "code"      # code | str | comment
+quote = None
+triple = False
+esc = False
+raw = False
+newlines = 0
+comment_kept = 0
+str_kept = 0
+comment_splits = []
+comment_keeps = []
+ident_buf = []
+
+def prev_ident(buf):
+    s = "".join(buf)
+    return s
+
+while i < n:
+    if state == "code":
+        ch = X[i]
+        if X.startswith('"""', i) or X.startswith("'''", i):
+            q = X[i:i+3]
+            pre = prev_ident(ident_buf).lower()
+            raw = bool(set(pre) & set("r")) and not set(pre) & set("bfu") - set("r")
+            raw = pre.endswith("r") or pre.endswith("rb") or pre.endswith("br") or pre.endswith("rf") or pre.endswith("fr")
+            quote = q[0]; triple = True; state = "str"; esc = False
+            out.append(q); i += 3
+            ident_buf = []
+        elif ch in "\"'":
+            pre = prev_ident(ident_buf).lower()
+            raw = pre.endswith("r") or pre.endswith("rb") or pre.endswith("br") or pre.endswith("rf") or pre.endswith("fr")
+            quote = ch; triple = False; state = "str"; esc = False
+            out.append(ch); i += 1
+            ident_buf = []
+        elif ch == "#":
+            state = "comment"; out.append(ch); i += 1
+        elif X.startswith("\\n", i):
+            out.append("\n"); i += 2; newlines += 1
+        else:
+            if ch.isalnum() or ch == "_":
+                ident_buf.append(ch)
+            else:
+                ident_buf = []
+            out.append(ch); i += 1
+    elif state == "str":
+        ch = X[i]
+        if esc:
+            out.append(ch); esc = False; i += 1
+        elif ch == "\\" and not raw:
+            out.append(ch); esc = True; i += 1
+        elif triple and X.startswith(quote*3, i):
+            out.append(quote*3); i += 3; state = "code"; triple = False; quote = None
+        elif (not triple) and ch == quote:
+            out.append(ch); i += 1; state = "code"; quote = None
+        elif X.startswith("\\n", i):
+            out.append("\\n"); str_kept += 1; i += 2
+        else:
+            out.append(ch); i += 1
+    else:  # comment
+        ch = X[i]
+        if X.startswith("\\n", i):
+            comment_splits.append((len(out), X[max(0,i-40):i], X[i+2:i+42]))
+            out.append("\n"); i += 2; newlines += 1; state = "code"
+        else:
+            out.append(ch); i += 1
+
+text = "".join(out)
+print("rebuilt chars", len(text), "lines", text.count("\n")+1, "splits", newlines, "str_kept", str_kept, "comment_splits", len(comment_splits))
+pathlib.Path("_rebuild_v1.py").write_text(text, encoding="utf-8")
+try:
+    ast.parse(text); print("AST OK")
+except SyntaxError as e:
+    print("SYNTAX", e.lineno, e.offset, e.msg)
+    L = text.split("\n")
+    for k in range(max(0,(e.lineno or 1)-3), min(len(L),(e.lineno or 1)+3)):
+        print(f"  {k+1:5d}|{L[k][:160]}")
+import json
+json.dump([{"pos":p,"before":b,"after":a} for p,b,a in comment_splits], open("_comment_splits.json","w",encoding="utf-8"), ensure_ascii=False, indent=1)

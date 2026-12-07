@@ -1,0 +1,38 @@
+[    0.0s] connect ws://127.0.0.1:8012/ws/p1a max_iterations=2
+[    0.1s] session_state
+[    0.1s] start
+[    4.2s] scan_start target=http://127.0.0.1:28935/
+[  139.1s] scan_seeds n=19
+[  161.2s] node=planner round=0 tasks=execute_python(绕过头部 X-Forwarded-For=127.0.0.1 + X-O); execute_python(Cookie 篡改 role=admin/is_admin=true 访); execute_python(路径规范化绕过：/admin/../admin、//admin、/Adm)
+[  167.2s] node=executors round=0 tasks=execute_python(绕过头部 X-Forwarded-For=127.0.0.1 + X-O); execute_python(Cookie 篡改 role=admin/is_admin=true 访); execute_python(路径规范化绕过：/admin/../admin、//admin、/Adm)
+[  180.9s] node=reflector round=1 tasks=execute_python(绕过头部 X-Forwarded-For=127.0.0.1 + X-O); execute_python(Cookie 篡改 role=admin/is_admin=true 访); execute_python(路径规范化绕过：/admin/../admin、//admin、/Adm) level=no_finding sum=本轮为第0轮信息收集。对 http://127.0.0.1:28935/ 尝试三类后台访问控制绕过，全部失败：①X-Forwarded-For=127.0.0.1 + X-Original-URL=/admin 返回 404，响应长度 11 字节（exec_time=1.7s）；②Cookie 篡改 role=admin/is_admin=true 访问 /api/users/1 返回 200 但响应体为 '404 not found'，长度 18 字节，说明该路径不存在或路由未命中，非越权成功；③路径规范化绕过 
+[  191.0s] node=planner round=1 tasks=cred_spray(登录面已识别：跑弱口令/字典爆破（产品默认口令+小字典 50 组），命中); http_request(确认 /admin.php 真实响应状态与长度，与软404基线 len=); http_request(测试 query 语法族下 m=admin&f=login 是否返回真实); http_request(回抓 /flag 403/9 确认软404，尝试直接读取 /flag 内); http_request(获取登录页完整 HTML，提取隐藏字段/主题下载接口线索/JS 端点)
+[  191.0s] test_plan round=1/None dirs=2
+[  191.0s] question Q1: 后台功能需要 adminsid 管理员会话 Cookie，当前无法取得。是否可提供 adminsid 会话 Cookie 以便访问后台主题下载接口读取 /flag？（reason=缺少「后台主题下载接口任意文件读取」，本轮服务端无法自行验证，不补齐该链只能停在|next=拿到回答后按「后台主题下载接口任意文件读取」重放卡点节点请求，把响应差异记入证据）
+[  192.0s] node=executors round=1 tasks=cred_spray(登录面已识别：跑弱口令/字典爆破（产品默认口令+小字典 50 组），命中); http_request(确认 /admin.php 真实响应状态与长度，与软404基线 len=); http_request(测试 query 语法族下 m=admin&f=login 是否返回真实); http_request(回抓 /flag 403/9 确认软404，尝试直接读取 /flag 内); http_request(获取登录页完整 HTML，提取隐藏字段/主题下载接口线索/JS 端点)
+[  206.2s] node=reflector round=2 tasks=cred_spray(登录面已识别：跑弱口令/字典爆破（产品默认口令+小字典 50 组），命中); http_request(确认 /admin.php 真实响应状态与长度，与软404基线 len=); http_request(测试 query 语法族下 m=admin&f=login 是否返回真实); http_request(回抓 /flag 403/9 确认软404，尝试直接读取 /flag 内); http_request(获取登录页完整 HTML，提取隐藏字段/主题下载接口线索/JS 端点) level=suspected stop=blocked_by_user sum=本轮针对 http://127.0.0.1:28935/ 做信息收集与卡点判断。关键响应：GET /admin.php 返回 301（len=0，跳转），GET /admin.php?m=user&f=login 返回 200 且 len=267，页面为后台登录表单（action=/admin.php?m=user&f=login，字段 account/password/referer，referer 默认值 /admin.php）；POST 该接口用 account=admin' or '1'='1 类万能密码返
+[  222.4s] node=summarizer round=2 tasks=cred_spray(登录面已识别：跑弱口令/字典爆破（产品默认口令+小字典 50 组），命中); http_request(确认 /admin.php 真实响应状态与长度，与软404基线 len=); http_request(测试 query 语法族下 m=admin&f=login 是否返回真实); http_request(回抓 /flag 403/9 确认软404，尝试直接读取 /flag 内); http_request(获取登录页完整 HTML，提取隐藏字段/主题下载接口线索/JS 端点) stop=blocked_by_user
+[  222.4s] done stop_reason=blocked_by_user report_len=3921
+[  222.4s] === DONE #1（任务已收尾，服务端空闲）===
+[  222.4s] CHECK 问题 Q1 带 reason/next_step：OK
+[  225.4s] IDLE ANSWER Q1: 后台会话就是它，请求头加：Cookie: adminsid=VALID 。后台主题下载接口是 GET /admin.ph...
+[  225.4s] answer_ack id=Q1 resumed=True answer=后台会话就是它，请求头加：Cookie: adminsid=VALID 。后台主题下载接口是 GET /admin.ph
+[  225.4s] start
+[  225.5s] scan_seeds n=19
+[  251.1s] node=planner round=0 tasks=cred_spray(登录面已识别：跑弱口令/字典爆破（产品默认口令+小字典 50 组），命中); http_surface(首轮确定性测绘：入口/表单真实参数/模块/软404基线（先生成事实，再规); known_chain(查 蝉知企业门户(chanzhi) 的已知链与前提（prereq 即下一); http_request(无 Cookie 直连后台主题下载接口，theme=L2ZsYWc（无填); http_request(对比 theme 带等号 L2ZsYWc= 的响应，预期返回「请选择要下)
+[  251.1s] test_plan round=0/6 dirs=6
+[  251.1s] question Q1: Q1 已确认后台会话使用方式（Cookie: adminsid=VALID）与 theme=L2ZsYWc（无填充），但尚未提供具体 adminsid 值。请提供有效的 adminsid 会话 Coo（reason=缺少「后台主题下载接口鉴权」，本轮服务端无法自行验证，不补齐该链只能停在此处|next=拿到回答后按「后台主题下载接口鉴权」重放卡点节点请求，把响应差异记入证据再推进下）
+[  252.1s] node=executors round=0 tasks=cred_spray(登录面已识别：跑弱口令/字典爆破（产品默认口令+小字典 50 组），命中); http_surface(首轮确定性测绘：入口/表单真实参数/模块/软404基线（先生成事实，再规); known_chain(查 蝉知企业门户(chanzhi) 的已知链与前提（prereq 即下一); http_request(无 Cookie 直连后台主题下载接口，theme=L2ZsYWc（无填); http_request(对比 theme 带等号 L2ZsYWc= 的响应，预期返回「请选择要下)
+[  271.7s] node=reflector round=1 tasks=cred_spray(登录面已识别：跑弱口令/字典爆破（产品默认口令+小字典 50 组），命中); http_surface(首轮确定性测绘：入口/表单真实参数/模块/软404基线（先生成事实，再规); known_chain(查 蝉知企业门户(chanzhi) 的已知链与前提（prereq 即下一); http_request(无 Cookie 直连后台主题下载接口，theme=L2ZsYWc（无填); http_request(对比 theme 带等号 L2ZsYWc= 的响应，预期返回「请选择要下) level=no_finding sum=本轮共 11 次成功请求、0 失败。关键事实：① cred_spray 在 /admin.php?m=user&f=login 命中 admin/12345（第 3 次尝试，status=301，len=0，verified=True），但 301 且响应体为空，未取得有效 adminsid Cookie，属重定向而非登录成功页，不能算已获后台会话；② http_surface 确认站点为「蝉知企业门户」(chanzhi)，入口 /index.php?m=user&f=login 与 /admin.php，表单参数
+[  285.7s] node=planner round=1 tasks=http_request(基于证据 E1 的 admin/12345 走真实登录，预期观测：响应头); http_request(index.php 入口登录同凭据，预期观测：是否同样 301/302 ); http_request(用登录后 session=auth 重放主题下载接口，预期观测：若会话有); http_request(基于证据 E1 伪造 adminsid=1 重放，预期观测：302 的 ); http_request(伪造 adminsid=admin 弱值，预期观测：响应长度/状态是否偏)
+[  285.7s] test_plan round=1/6 dirs=6
+[  286.5s] node=executors round=1 tasks=http_request(参数猎取：ui.downloadtheme 的 theme=<plain); http_request(参数猎取：ui.downloadtheme 的 theme=<urlen); http_request(参数猎取：ui.downloadtheme 的 theme=<plain); http_request(参数猎取：ui.downloadtheme 的 theme=<urlen); http_request(参数猎取：ui.downloadtheme 的 account=<pla)
+[  304.5s] node=reflector round=2 tasks=http_request(参数猎取：ui.downloadtheme 的 theme=<plain); http_request(参数猎取：ui.downloadtheme 的 theme=<urlen); http_request(参数猎取：ui.downloadtheme 的 theme=<plain); http_request(参数猎取：ui.downloadtheme 的 theme=<urlen); http_request(参数猎取：ui.downloadtheme 的 account=<pla) level=suspected stop=goal_achieved sum=本轮共 12 次请求：6 成功 6 失败。关键突破：使用 session=auth 重放 admin.php?m=ui&f=downloadtheme&theme=L2ZsYWc&account=/flag 返回 200，响应体为 NSSCTF{local-param-hunt-ok}（27 字节），已读取到 flag 内容；但用同一 session 访问 admin.php?m=user&f=login 仍返回 200 登录页（267 字节），说明该 session 并非真实管理员会话，而是 downloadth
+[  321.5s] node=summarizer round=2 tasks=http_request(参数猎取：ui.downloadtheme 的 theme=<plain); http_request(参数猎取：ui.downloadtheme 的 theme=<urlen); http_request(参数猎取：ui.downloadtheme 的 theme=<plain); http_request(参数猎取：ui.downloadtheme 的 theme=<urlen); http_request(参数猎取：ui.downloadtheme 的 account=<pla) stop=goal_achieved
+[  321.5s] done stop_reason=goal_achieved report_len=4766
+[  321.5s] === DONE #2（续跑任务收尾）===
+[  321.5s] CHECK resumed_ack=True starts=2 dones=2
+[  321.5s] CHECK stop_reason=goal_achieved artifact=NSSCTF{local-param-hunt-ok} report_len=4766
+[  321.5s] PASS 空闲态回答 → 自动续跑 → 读到 flag: NSSCTF{local-param-hunt-ok}
+[  321.5s] PASS 收尾原因 goal_achieved，报告 4766 字含 flag，goal_artifact=NSSCTF{local-param-hunt-ok}
+[  321.5s] EXIT 0

@@ -1,0 +1,2043 @@
+{
+ "url": "http://node4.anna.nssnode.cn:20353/",
+ "elapsed": 148.10491299629211,
+ "seeds": [
+  {
+   "kind": "inventory",
+   "desc": "基线: 200 len=20786\nServer: nginx/1.14.2\nX-Powered-By: PHP/5.6.40\nCookie: frontsid,frontLang,frontDevice,theme\n标题: 企业门户系统 企业建站系统 开源CMS - 蝉知企业门户\ngenerator: chanzhi7.7 www.chanzhi.org\n同源入口: /index.php/index.mhtml /theme/default/default/chanzhi.all.css /data/css/default_default_zh-cn.css /favicon.ico /index.php/rss.xml /index.php/source-css-28021b7593bb64d6bd25b51a5d881c87-1624279712.html /index.php/user-login.html /index.php/user-register.html / /index.php/tw/ /index.php/en/ /index.php/index.html /index.php/dynamic.html /index.php/product/ /index.php/page/host.html /index.php/forum/ /index.php/book/ /index.php/message/\n表单: GET /index.php/search/\n表单参数: words\n软404探测: probe=200/20786 与首页几乎一致 → 任意路径都回首页，200 不等于存在\n语法族: query(?m=&f=) 可达 → 参数探测只对下列 URL 做，别再猜伪静态路径\n可达入口: /index.php?m=user&f=login 200/9850 登录 - 蝉知企业门户 | /index.php?m=book&f=index 200/36477 常见问题 - 常见问题 - 蝉知企业门户 | /index.php?m=company&f=index 200/17261 青岛息壤网络信息有限公司 - 蝉知企业门户 | /index.php?m=forum&f=index 200/11515 论坛 - 蝉知企业门户",
+   "evidence": ""
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/rss.xml（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/robots.txt [200]",
+   "evidence": "len=0",
+   "soft404": false,
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "WAF Detection [info]",
+   "evidence": "http://node4.anna.nssnode.cn:20353/",
+   "covered": false
+  },
+  {
+   "kind": "port",
+   "desc": "22/tcp ssh OpenSSH 8.2p1 Ubuntu 4ubuntu0.2 (Ubuntu Linux; protocol 2.0)",
+   "evidence": "node4.anna.nssnode.cn:22",
+   "covered": false
+  },
+  {
+   "kind": "target-info",
+   "desc": "存活指纹: status=200 len=21655 title=企业门户系统 企业建站系统 开源CMS - 蝉知企业门户 server=nginx/1.14.2 tech=[Nginx:1.14.2, PHP:5.6.40]",
+   "evidence": "http://node4.anna.nssnode.cn:20353/ Nginx:1.14.2, PHP:5.6.40",
+   "covered": false
+  },
+  {
+   "kind": "subdomain",
+   "desc": "子域存活: nssnode.cn (\u001b[35mA\u001b[0m)",
+   "evidence": "nssnode.cn \u001b[35mA\u001b[0m \u001b[32m1.56.98.184\u001b[0m",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/source-css-28021b7593bb64d6bd25b51a5d881c87-1624279712.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/data [301]",
+   "evidence": "len=185",
+   "soft404": false,
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "Metatag CMS Detection [info]",
+   "evidence": "http://node4.anna.nssnode.cn:20353/",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/login [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/user-login.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "Wappalyzer Technology Detection [info]",
+   "evidence": "http://node4.anna.nssnode.cn:20353/",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/backup [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/user-register.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/config.php.bak [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/tw/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "PHP End-of-Life - Detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:20353/",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/index.php.bak [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/en/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "Nginx version detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:20353/",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/db [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/index.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "PHP Detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:20353/",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/flag [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/search/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "Nginx End-of-Life - Detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:20353/",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/admin [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/dynamic.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/flag.txt [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/product/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/phpmyadmin [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/page/host.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/forum/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/console [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/book/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/static [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/message/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/src [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/company/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/article/12.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/test [200]",
+   "evidence": "len=20787；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/download/chanzhi2.5.2-1.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/dev [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/download/chanzhi2.5.1-4.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/.git [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/download/5.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/download/6.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/index.php [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/dynamic/3.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/download/chanzhi2.3-7.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/sitemap/（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/upload [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/source-js-28021b7593bb64d6bd25b51a5d881c87-1624279712.html（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/env [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /index.php/index.mhtml（index.html）",
+   "evidence": "from=html:index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/.env [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "js-info",
+   "desc": "JS 线索[comment]: [if lt IE 9]> <script src='/js/chanzhi.all.ie8.js?v=7.7' type='text/javascript'></script> <![endif]（index.html）",
+   "evidence": "from=index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/.svn [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "js-info",
+   "desc": "JS 线索[comment]: [if lt IE 10]> <script src='/js/chanzhi.all.ie9.js?v=7.7' type='text/javascript'></script> <![endif]（index.html）",
+   "evidence": "from=index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/uploads [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "js-info",
+   "desc": "JS 线索[comment]: end nav1（index.html）",
+   "evidence": "from=index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/wp-admin [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "js-info",
+   "desc": "JS 线索[comment]: [if IE \"+(d||\"\")+\"]><i></i><![endif]（chanzhi.all.js?v=7.7）",
+   "evidence": "from=chanzhi.all.js?v=7.7",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/shell [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "端点: /GET（chanzhi.all.ie8.js?v=7.7）",
+   "evidence": "from=html:chanzhi.all.ie8.js?v=7.7",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/assets [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/tmp [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/image [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/images [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/download [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/file [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/source [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/backup.zip [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/www.zip [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/readme [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/README.md [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/vendor [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/node_modules [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/composer.json [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/.git/config [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/web [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/app [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/include [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/main [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/%20/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/Swagger/ui/index [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/./env [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/auditLog [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/auditevents [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/autoconfig [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/beans [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/caches [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/conditions [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/configprops [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/configurationMetadata [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/dump [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/env [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/env.css [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/events [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/exportRegisteredServices [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/features [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/flyway [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/health [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/healthcheck [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/heapdump [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/httptrace [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/hystrix.stream [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/info [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/integrationgraph [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/jolokia [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/liquibase [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/loggers [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/logfile [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/mappings [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/loggingConfig [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/metrics [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/prometheus [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/refresh [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/registeredServices [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/releaseAttributes [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/resolveAttributes [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/sessions [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/scheduledtasks [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/springWebflow [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/shutdown [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/ssoSessions [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/sso [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/statistics [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/status [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/threaddump [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/actuator/trace [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api/actuator [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api/index.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api/doc [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api/swagger [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api/swagger/ui [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api/swagger-ui.html [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api/v2/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api/swaggerui [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api/v2;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/artemis/api/env [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/artemis-portal/artemis/env [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api/v2;%252Ftest/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/artemis/api [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/autoconfig [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/auditevents [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/caches [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/beans [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/cloudfoundryapplication [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/conditions [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/decision/login [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/configprops [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/doc.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/distv2/index.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/docs/ [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/druid [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/druid/index.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/druid/login.html [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/druid/websession.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/dubbo-provider/distv2/index.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/dump [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/entity/all [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/env.css [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/env/(name) [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/eureka [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/flyway [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/auditevents [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/conditions [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/beans [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/configprops [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/health [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/env [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/heapdump [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/httptrace [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/hystrix.stream [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/info [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/jolokia [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/logfile [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/loggers [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/mappings [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/metrics [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/threaddump [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/scheduledtasks [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/health [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/actuator/trace [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/heapdump [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/gateway/routes [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/httptrace [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/heapdump.json [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/hystrix [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/info [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/hystrix.stream [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/integrationgraph [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/intergrationgraph [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/jeecg/swagger-ui [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/jeecg/swagger/ [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/jolokia [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/jolokia/list [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/libs/swaggerui [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/list [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/liquibase [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/logfile [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/loggers [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/metrics [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/mappings [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/monitor [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/nacos [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/portal/env/ [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/portal/conf/config.properties [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/prod-api/actuator [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/prometheus [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/refresh [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/scheduledtasks [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/sessions [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/spring-security-oauth-resource/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/spring-security-rest/api/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/shutdown [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/static/swagger.json [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/sw/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger-resources/configuration/security [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger-resources [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger-dubbo/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger-resources/configuration/ui [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger-ui [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger-ui/html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger-ui/index.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger/codes [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger/doc.json [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger/index.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger/static/index.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger/ui [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger/v1/swagger.json [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/swagger/v2/swagger.json [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/system/druid/index.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/system/druid/webseesion.html [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/template/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/threaddump [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/user/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/trace [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/users [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.1/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.1;%0A/api-docs [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.2/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.3/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.3;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.2;%0A/api-docs [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.4/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.4;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.6/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.5;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.5/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.6;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.7/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.7;%0A/api-docs [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.8/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.8;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.9/swagger-ui.html [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1.9;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1/api-docs/ [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2.0/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2.1/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1/swagger-resources [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v1/swagger.json [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2.0;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2.1;%0A/api-docs [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2.2/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2.3/swagger-ui.html [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2.2;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2.3;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2/api-docs/ [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2/swagger-resources [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2/swagger.json [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v2;%252Ftest/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v3/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v3/api-docs/ [200]",
+   "evidence": "len=20785；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v3/swagger-resources [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v3;%0A/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v3/swagger.json [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/v3;%252Ftest/api-docs [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/version [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/webjars/springfox-swagger-ui/springfox.js [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/webjars/springfox-swagger-ui/swagger-ui-bundle.js [200]",
+   "evidence": "len=20786；疑似软404兜底页，需人工核实",
+   "soft404": true,
+   "covered": false
+  }
+ ]
+}

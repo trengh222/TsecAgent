@@ -1,0 +1,61 @@
+# 登录面知识（Layer 4）：产品 → 前后台登录口。
+# 目的：cred_spray 不再只靠 URL 关键字猜登录口；已知产品的入口直接可用，
+# 且 front/back 成对给出（拿到的会话属于哪个身份，决定下一步能做什么）。
+#
+# 字段：
+#   product   产品标识（与 known-chains.yaml 的 key 对齐）
+#   aliases   别名（大小写不敏感，命中任意一个即可）
+#   front     前台/会员登录口（method + url + fields）
+#   back      后台登录口
+#   note      现场验证提示
+products:
+  chanzhi:
+    aliases: [蝉知, chanzhi, zentao]
+    front:
+      method: POST
+      url: /index.php?m=user&f=login
+      fields: [account, password]
+    back:
+      method: POST
+      url: /admin.php?m=user&f=login
+      fields: [account, password]
+    note: 前台登录成功同样返回 301+Set-Cookie（frontsid），但 frontsid 打不开后台页；后台会话必须来自 /admin.php 登录。
+
+  yzmcms:
+    aliases: [yzmcms, 云之梦]
+    front:
+      method: POST
+      url: /index.php?m=user&f=login
+      fields: [username, password]
+    back:
+      method: POST
+      url: /admin/index/login.html
+      fields: [username, password, code]
+    note: 后台登录页 HTML 可能预填验证码原值，提交前先取页面 code。
+
+  wordpress:
+    aliases: [wordpress, wp]
+    front: null
+    back:
+      method: POST
+      url: /wp-login.php
+      fields: [log, pwd]
+    note: 成功判定看 Set-Cookie wordpress_logged_in_*，不要只看 302。
+
+  phpmyadmin:
+    aliases: [phpmyadmin, pma]
+    front: null
+    back:
+      method: POST
+      url: /index.php
+      fields: [pma_username, pma_password, server]
+    note: 登录表单有 token 字段，需先 GET 取 token 再 POST。
+
+  generic:
+    aliases: []
+    front: null
+    back:
+      method: POST
+      url: /admin/login.php
+      fields: [username, password]
+    note: 通用兜底，仅在无法识别产品时作为候选之一。

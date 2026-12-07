@@ -36,6 +36,9 @@ import contextvars
 
 logger = structlog.get_logger(__name__)
 
+from .http_client import HttpClient, HttpClientModule  # noqa: E402  (SDK 注入沙箱)
+from .caido_history import CaidoHistory, CaidoHistoryModule  # noqa: E402  (只读历史)
+
 # 执行限制
 _MAX_OUTPUT = 10 * 1024 * 1024  # 10 MB（安全测试可能输出较多）
 _MAX_MEMORY_MB = 1024  # 1GB 内存（扫描可能需要较大内存）
@@ -62,6 +65,12 @@ _PENTEST_MODULES: Set[str] = {
 
     # 数据处理
     "json", "xml", "yaml", "csv", "re", "struct",
+
+    # 纯标准库工具（生成 id / 遍历 / 字符串 / 类型标注）——实测把 uuid 拉黑后，
+    # 模型一用它整轮任务直接失败（security_block），纯属自伤
+    "uuid", "string", "itertools", "functools", "collections", "typing",
+    "dataclasses", "enum", "textwrap", "difflib", "tempfile", "glob",
+    "ipaddress", "html", "mimetypes", "copy", "math",
 
     # 系统信息（受限）
     "platform", "sys", "os", "subprocess", "psutil",
@@ -168,6 +177,38 @@ class AuditLogger:
 class SecurityError(Exception):
     """安全违规异常"""
     pass
+
+
+class _ExecutionCancelled(BaseException):
+    """注入到工作线程的取消信号。
+
+    继承 BaseException 是刻意的：沙箱里的业务代码普遍写 `except Exception`，
+    用 Exception 会被吞掉，取消就永远传不进去。
+    """
+
+
+def _raise_in_thread(tid: int, exc_type: type = _ExecutionCancelled) -> bool:
+    """向指定线程异步注入异常（CPython 特性）。
+
+    线程池里的代码无法被 kill，`task.cancel()` 只让 await 提前返回，线程还在
+    继续打目标。PyThreadState_SetAsyncExc 会在该线程的下一个字节码边界抛出，
+    纯 Python 的忙循环（爆破、fuzz 生成）能立刻停下；阻塞在 socket 上的线程
+    要等系统调用返回，这一点无法绕过——所以返回 False 时调用方仍需如实上报。
+    """
+    import ctypes
+
+    if not tid:
+        return False
+    try:
+        res = ctypes.pythonapi.PyThreadState_SetAsyncExc(
+            ctypes.c_ulong(tid), ctypes.py_object(exc_type)
+        )
+    except Exception:  # noqa: BLE001 - 注入失败不该影响主流程
+        return False
+    if res > 1:  # 不该发生：撤回，避免误伤多个线程
+        ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(tid), None)
+        return False
+    return res == 1
 
 
 class _OutputBuffer:
@@ -542,6 +583,10 @@ class PythonExecutor:
 
         # 配置参数
         self.allowed_modules = set(self.config.get("allowed_modules", _PENTEST_MODULES))
+
+        # HTTP Client SDK：沙箱内以 `http` 全局暴露，取代手写 httpx
+        self.http = HttpClient(self.config.get("http") or {})
+        self.caido = CaidoHistory(self.config.get("caido_db") or None)
         self.max_output = self.config.get("max_output", _MAX_OUTPUT)
         self.max_memory_mb = self.config.get("max_memory_mb", _MAX_MEMORY_MB)
         self.max_cpu_time = self.config.get("max_cpu_time", _MAX_CPU_TIME)
@@ -668,6 +713,10 @@ class PythonExecutor:
             safe_globals["os"] = self._safe_os
 
         safe_globals["subprocess"] = self._safe_subprocess
+
+        # SDK：http.get/post/session/fuzz/diff…，证据自动落盘
+        safe_globals["http"] = HttpClientModule(self.http)
+        safe_globals["caido"] = CaidoHistoryModule(self.caido)
 
         if self._safe_network:
             # 注入安全的 socket
@@ -842,12 +891,11 @@ class PythonExecutor:
                 except Exception as e:
                     logger.warning("setrlimit_failed", error=str(e))
 
-            # 执行代码
+            # 执行代码（control 记录工作线程 id，取消时用来注入异常）
             loop = asyncio.get_running_loop()
-            error_tb = await asyncio.wait_for(
-                loop.run_in_executor(None, self._run_code, code, exec_globals),
-                timeout=timeout
-            )
+            control: Dict[str, Any] = {"tid": 0}
+            fut = loop.run_in_executor(None, self._run_code, code, exec_globals, control)
+            error_tb = await asyncio.wait_for(fut, timeout=timeout)
 
             elapsed = round(time.monotonic() - start_time, 4)
 
@@ -876,12 +924,33 @@ class PythonExecutor:
 
             return result
 
+        except asyncio.CancelledError:
+            # 任务被打断：await 已返回，但线程还在跑，注入异常让它停下
+            elapsed = round(time.monotonic() - start_time, 4)
+            self.stats["failed"] += 1
+            injected = _raise_in_thread(control.get("tid", 0))
+            # 会话 globals 可能被中断在半途状态，丢弃以免污染下一次执行
+            if session_id:
+                with self._session_lock:
+                    self.sessions.pop(session_id, None)
+            self._audit(AUDIT_WARNING, "execution_cancelled",
+                        {"session_id": session_id, "cancel_injected": injected,
+                         "execution_time": elapsed})
+            raise
+
         except asyncio.TimeoutError:
             elapsed = round(time.monotonic() - start_time, 4)
             self.stats["failed"] += 1
 
+            # 超时同样要停线程：旧实现只返回错误，后台线程继续打目标
+            injected = _raise_in_thread(control.get("tid", 0))
+            if session_id:
+                with self._session_lock:
+                    self.sessions.pop(session_id, None)
+
             self._audit(AUDIT_WARNING, "execution_timeout",
-                        {"session_id": session_id, "timeout": timeout})
+                        {"session_id": session_id, "timeout": timeout,
+                         "cancel_injected": injected})
 
             return {
                 "success": False,
@@ -928,20 +997,28 @@ class PythonExecutor:
             self._importer.reset_collector(_collector_token)
 
     @staticmethod
-    def _run_code(code: str, exec_globals: dict) -> Optional[str]:
+    def _run_code(code: str, exec_globals: dict,
+                  control: Optional[Dict[str, Any]] = None) -> Optional[str]:
         """在线程中执行代码"""
+        if control is not None:
+            control["tid"] = threading.get_ident()
         try:
             compiled = compile(code, "<security_test>", "exec")
             exec(compiled, exec_globals)
             return None
         except SystemExit:
             return None
+        except _ExecutionCancelled:
+            return "执行已被取消（任务打断）"
         except MemoryError:
             return "内存不足错误"
         except RecursionError:
             return "递归深度超限"
         except Exception:
             return traceback.format_exc()
+        finally:
+            if control is not None:
+                control["tid"] = 0
 
     @staticmethod
     def _make_print(out: _OutputBuffer, err: _OutputBuffer):

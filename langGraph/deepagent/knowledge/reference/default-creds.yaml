@@ -1,0 +1,140 @@
+# 产品/框架默认口令库（弱口令探测第一层：只打"出厂默认"）
+#
+# 用途：cred_spray.load_creds(mode="product") 读这里，按指纹里的产品名匹配；
+# 匹配不到产品时用 generic 里的通用弱口令（比 small 字典更少、更准）。
+#
+# 排序即尝试顺序：同一产品内先试"最经典的出厂默认"，命中率高、请求少。
+# 规则：一个产品超过 8 组没意义——默认口令命中率随组数快速下降，
+# 真弱口令交给 wordlist 的 small/medium 层去覆盖。
+
+products:
+  # 蝉知 chanzhi（今天的靶场产品，实测后台是 admin.php?m=user&f=login）
+  chanzhi:
+    - [admin, 123456]
+    - [admin, 12345]
+    - [admin, admin]
+    - [admin, chanzhi]
+    - [admin, 12345678]
+    - [admin, admin123]
+  # 常见 CMS / 建站系统
+  wordpress:
+    - [admin, admin]
+    - [admin, password]
+    - [admin, 123456]
+    - [admin, wordpress]
+  dedecms:
+    - [admin, admin]
+    - [admin, admin888]
+    - [admin, dedecms]
+  discuz:
+    - [admin, admin]
+    - [admin, 123456]
+    - [admin, admin888]
+  phpcms:
+    - [admin, admin]
+    - [admin, phpcms]
+  empirecms:
+    - [admin, admin]
+    - [admin, 123456]
+  ecshop:
+    - [admin, admin]
+    - [admin, ecshop]
+  discuzx:
+    - [admin, admin]
+    - [admin, 123456]
+  # 中间件 / 运维面板
+  tomcat:
+    - [tomcat, tomcat]
+    - [admin, admin]
+    - [manager, manager]
+    - [tomcat, s3cret]
+  weblogic:
+    - [weblogic, weblogic]
+    - [system, password]
+  jboss:
+    - [admin, admin]
+    - [jboss, jboss]
+  jenkins:
+    - [admin, admin]
+    - [jenkins, jenkins]
+  gitlab:
+    - [root, 5iveL!fe]
+    - [admin, admin]
+  zabbix:
+    - [Admin, zabbix]
+    - [admin, admin]
+  rabbitmq:
+    - [guest, guest]
+  redis:
+    - [redis, redis]
+  # 框架 / 脚手架
+  springboot:
+    - [admin, admin]
+    - [admin, 123456]
+    - [user, user]
+  thinkphp:
+    - [admin, admin]
+    - [admin, 123456]
+  laravel:
+    - [admin, admin]
+    - [admin, password]
+  django:
+    - [admin, admin]
+    - [admin, password]
+  # 通用后台
+  adminer:
+    - [admin, admin]
+  phpmyadmin:
+    - [root, root]
+    - [root, toor]
+    - [root, 123456]
+    - [pma, pma]
+
+# 没有产品指纹时的通用弱口令（顺序=优先级，越靠前越常见）
+# 注意：numeric 弱口令（12345/123456…）在实训靶场里是最常见的一类，放在前几位；
+# small 层只取 50 组，所以"最可能命中的必须排在最前面"。
+generic:
+  - [admin, admin]
+  - [admin, 123456]
+  - [admin, 12345]
+  - [admin, admin888]
+  - [admin, password]
+  - [admin, admin123]
+  - [admin, 12345678]
+  - [admin, 111111]
+  - [admin, 888888]
+  - [admin, 000000]
+  - [test, test]
+  - [guest, guest]
+  - [user, user]
+  - [root, root]
+  - [root, 123456]
+
+# 登录成功判定用的"登录后页面特征词"（任一命中即判成功，可被模式覆盖）
+success_hints:
+  - 退出
+  - 注销
+  - 退出登录
+  - logout
+  - sign out
+  - 欢迎您
+  - 个人信息
+  - 控制台
+  - 管理后台
+  - dashboard
+  - 用户中心
+
+# 锁定/风控判定（命中即停，不再继续爆破，改由 Planner 向用户提问）
+lock_hints:
+  - 账户已被锁定
+  - 账号已被锁定
+  - 账号被锁定
+  - 密码错误次数过多
+  - 尝试次数过多
+  - 登录失败次数过多
+  - 请稍后再试
+  - 稍后再试
+  - too many attempts
+  - account locked
+  - temporarily locked
+  - rate limit

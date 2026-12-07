@@ -1,0 +1,4 @@
+{"t": 0, "type": "goal_sent", "goal": "对 http://node4.anna.nssnode.cn:24868/ 做渗透测试，拿到后台 flag（形如 NSSCTF{...}）。"}
+{"type": "session_state", "has_history": false, "snapshot": {"has_snapshot": false}, "_t": 0.1}
+{"type": "start", "goal": "对 http://node4.anna.nssnode.cn:24868/ 做渗透测试，拿到后台 flag（形如 NSSCTF{...}）。", "run_id": "lab24868d:1796447627836", "resumed": false, "mode": "task", "_t": 0.1}
+{"type": "scan_start", "target": "http://node4.anna.nssnode.cn:24868/", "_t": 0.2}

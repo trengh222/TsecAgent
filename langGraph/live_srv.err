@@ -1,0 +1,10 @@
+INFO:     Started server process [202608]
+INFO:     Waiting for application startup.
+2026-11-24 22:58:02,644 [INFO] 14:58:02 [info     ] python_executor_initialized    audit_enabled=True filesystem_enabled=False modules_count=81 network_enabled=True
+2026-11-24 22:58:04,308 [INFO] 14:58:04 [info     ] terminal_executor_ready        mode=powershell
+2026-11-24 22:58:04,310 [INFO] 14:58:04 [info     ] components_initialized
+2026-11-24 22:58:04,310 [INFO] 14:58:04 [info     ] deepagent_chat_ready           url=http://localhost:8000
+INFO:     Application startup complete.
+ERROR:    [Errno 10048] error while attempting to bind on address ('127.0.0.1', 8010): 通常每个套接字地址(协议/网络地址/端口)只允许使用一次。
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.

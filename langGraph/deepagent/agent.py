@@ -110,15 +110,15 @@ class DeepAgent:
                 "error": str(e),
             }
 
-    async def stream(self, goal: str, thread_id: str = "default", scan_seeds: Optional[list] = None):
+    async def stream(self, goal: str, thread_id: str = "default", scan_seeds: Optional[list] = None,
+                     prior_surface: Optional[dict] = None):
         """流式运行 Agent，逐节点 yield 状态更新事件。
 
         Args:
             scan_seeds: 确定性扫描种子（nuclei 预扫结果，可选），
                         注入 Planner 作为规划起点——机器枚举打底，模型做关联裁决。
-
-        Yields:
-            LangGraph 事件字典 {"node_name": state}
+            prior_surface: 上一次运行落盘的测绘结果（可选）。同一会话追问/续测时传入，
+                        让 Planner 不必从零重建入口事实，也避免重复预扫。
         """
         # PER 循环每轮消耗 3 步，LangGraph 默认 recursion_limit=25 只够约 8 轮，需按 max_iterations 放大
         config = {
@@ -131,6 +131,10 @@ class DeepAgent:
         )
         if scan_seeds:
             initial_state.planner.scan_seeds = list(scan_seeds)
+        if isinstance(prior_surface, dict) and prior_surface:
+            # 复用上次的入口/表单/软404基线：Planner 的 _surface_merge_results 会把
+            # 本轮种子与之合并，不会丢掉历史事实。
+            initial_state.planner.surface = dict(prior_surface)
         # 每次新 goal 都需要传入 initial_state 让图从头开始跑完整的 PER 循环。
         # 使用独立 thread_id 隔离每次对话轮次，避免 checkpoint 携带上轮残留状态。
         async for event in self.graph.app.astream(initial_state, config):

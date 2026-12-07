@@ -1,0 +1,118 @@
+# 已知攻击链情报（离线，供 known_chain 工具查询）
+#
+# 设计原则：
+#   1) 只写"链的骨架"——前提、入口、sink、需要的证据，**不写现成 exploit**；
+#   2) 每条都标 confidence 与 source，模型必须把它当假设，用现场请求验证；
+#   3) 版本匹配是粗粒度的（any / <=x.y / 精确），版本不符时仍可参考同实现。
+#
+# confidence: high = 多份公开资料一致；medium = 单份公开分析；low = 推断
+
+products:
+  chanzhi:
+    aliases: [蝉知, chanzhi, 蝉知企业门户]
+    versions: ["<=9.x"]
+    chains:
+      - name: 后台模板编辑写文件 → 命令执行
+        prereq: 后台 admin 会话（identity=admin）
+        entry: /admin.php?m=template&f=edit（或后台"模板/主题"编辑）
+        sink: 模板文件写入（PHP 内容落盘）→ 访问渲染页触发
+        evidence: 编辑后页面回显写入内容；请求该模板生成的页面出现执行特征（如 id/echo 输出）
+        confidence: medium
+        source: 公开分析（蝉知后台模板功能）
+      - name: 微信设置原始 ID 路径穿越写文件
+        prereq: 后台 admin 会话
+        entry: 后台"微信/公众号设置"里的原始 ID 字段
+        sink: 拼接进文件路径 → 目录穿越写入
+        evidence: 路径穿越后文件出现在可访问目录；内容可控
+        confidence: low
+        source: 公开分析（需现场验证字段与过滤）
+      - name: 附件上传后缀绕过 → webshell
+        prereq: 后台或会员上传权限
+        entry: 后台上传 / 会员中心上传接口
+        sink: 上传目录可解析 PHP
+        evidence: 上传后 GET 返回 200 且内容是代码而非下载
+        confidence: medium
+        source: 通用 CMS 上传链
+      - name: 会员登录弱口令 → 会员中心越权
+        prereq: 会员登录页可达
+        entry: m=user&f=login
+        sink: 会员中心的功能接口（资料修改/上传/消息）
+        evidence: 登录后接口返回他人数据或可写操作
+        confidence: low
+        source: 现场枚举
+      - name: 后台主题/文件下载接口参数路径穿越 → 任意文件读取
+        prereq: 后台 admin 会话（identity=admin）
+        entry: /admin.php?m=ui&f=downloadtheme（theme 参数；同类 m=ui&f=installTheme、m=file&f=download）
+        sink: 参数直接进入 file_get_contents → 原样返回文件内容
+        evidence: theme 传 safe64 编码的 /flag 或 ../../ 路径后响应体为文件原文（如 NSSCTF{...}）；未登录时返回登录跳转
+        confidence: medium
+        source: 本靶场实测复现（蝉知 7.7，theme=L2ZsYWc 读到 /flag）
+
+  yzmcms:
+    aliases: [YzmCMS, yzmcms, 云之梦]
+    versions: ["<=7.5"]
+    chains:
+      - name: 安装模块 SQL 注入（CVE-2026-13529 待核实）
+        prereq: /install/ 可访问或安装流程未锁
+        entry: 安装流程的参数（模块/表前缀等）
+        sink: 安装脚本拼接 SQL
+        evidence: 注入点响应差异或报错；能读出库内容
+        confidence: low
+        source: 公开情报，未在本项目靶场复现
+      - name: 后台模板/缓存写文件
+        prereq: 后台 admin（或后台登录弱口令）
+        entry: 后台模板管理 / 缓存设置
+        sink: 写 PHP 文件到可访问目录
+        evidence: 写入后访问触发执行
+        confidence: medium
+        source: 通用 CMS 后台链
+      - name: 验证码取页面原值 → 弱口令爆破
+        prereq: 登录页 HTML 内含预填 code
+        entry: /admin/index/login.html → POST 同会话提交 code 原值
+        sink: 凭据校验（验证码不构成防护）
+        evidence: 换正确 code 后错误信息从"验证码不正确"变为"用户名或密码错误"
+        confidence: high
+        source: 本项目实测（22409/22031 靶场同族行为）
+
+  wordpress:
+    aliases: [wordpress, wp]
+    versions: ["any"]
+    chains:
+      - name: 插件/主题已知漏洞
+        prereq: 插件名与版本可读（readme.txt / 静态资源版本号）
+        entry: /wp-content/plugins/<slug>/...
+        sink: 取决于插件（文件包含/上传/SQL）
+        evidence: 版本号 + 对应漏洞的触发请求成功
+        confidence: medium
+        source: 通用
+      - name: xmlrpc 放大 / 用户枚举
+        prereq: /xmlrpc.php 可访问
+        entry: /xmlrpc.php、/?author=1
+        sink: 认证与枚举接口
+        evidence: 枚举出用户名；xmlrpc 响应 system.listMethods
+        confidence: high
+        source: 通用
+
+generic:
+  chains:
+    - name: 未授权配置/备份泄露 → 凭据 → 后台
+      prereq: 备份/配置文件可下载
+      entry: "*.bak / *.zip / .git / .env / config.php~"
+      sink: 数据库或 admin 凭据
+      evidence: 文件内容含账号密码；用其登录成功
+      confidence: high
+      source: 通用
+    - name: SQL 注入 → 读管理员密码哈希 → 后台
+      prereq: 存在可注入参数
+      entry: 搜索/列表/详情参数
+      sink: 数据库
+      evidence: 布尔/时间差异可复现；读出 users 表
+      confidence: medium
+      source: 通用
+    - name: SSRF → 云元数据 → 凭据
+      prereq: 服务端会请求用户给的 URL
+      entry: 图片抓取/URL 预览/webhook
+      sink: 内网服务
+      evidence: 回显内网响应或外带 DNS 记录
+      confidence: medium
+      source: 通用

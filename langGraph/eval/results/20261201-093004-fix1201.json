@@ -1,0 +1,110 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "fix1201",
+    "repeat": 1,
+    "started": "2026-12-01T09:30:04"
+  },
+  "runs": [
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-29006",
+      "ok": true,
+      "detail": "artifact=Y",
+      "stop_reason": "goal_achieved",
+      "artifact": "NSSCTF{local-param-hunt-ok}",
+      "report_len": 5452,
+      "duration": 175.1,
+      "rounds": 4,
+      "questions": 0,
+      "question_kinds": [],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "execute_python",
+        "execute_shell",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "known_chain",
+        "probe_param"
+      ],
+      "tool_calls": 256,
+      "tokens": {
+        "in": 71050,
+        "out": 18949,
+        "cache": 31872
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 4,
+          "in": 55695,
+          "out": 8889,
+          "cache": 26368,
+          "chars": 118393
+        },
+        "reflector": {
+          "calls": 4,
+          "in": 10078,
+          "out": 5865,
+          "cache": 5376,
+          "chars": 23397
+        },
+        "ste": {
+          "calls": 4,
+          "in": 1650,
+          "out": 956,
+          "cache": 128,
+          "chars": 3900
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 3359,
+          "out": 2651,
+          "cache": 0,
+          "chars": 6578
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        },
+        "scenario": {
+          "calls": 1,
+          "in": 160,
+          "out": 587,
+          "cache": 0,
+          "chars": 355
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "cred_spray_found": 2,
+        "auth_session_from_cred_spray": 1,
+        "post_login_enum_fetched": 1,
+        "questions_suppressed_after_cred_hit": 2,
+        "planner_invalid_output": 1
+      },
+      "interrupted": ""
+    }
+  ],
+  "summary": {
+    "chanzhi-28935": {
+      "runs": 1,
+      "pass": 1,
+      "pass_rate": 1.0,
+      "median_duration": 175.1,
+      "median_rounds": 4.0,
+      "median_tokens_in": 71050.0,
+      "median_tokens_out": 18949.0,
+      "median_cache_hit": 31872.0,
+      "avg_questions": 0.0,
+      "stops": [
+        "goal_achieved"
+      ]
+    }
+  }
+}

@@ -1,0 +1,189 @@
+STOP=blocked_by_user
+# 蝉知CMS站点渗透测试总结报告
+
+**测试目标**：http://node4.anna.nssnode.cn:25338/
+**测试目的**：获取后台权限并读取 /flag
+**执行轮次**：计划 10 轮，实际 10 轮（与计划一致，未做动态调整）
+**停止原因**：卡在用户前提（需要凭据/验证码/OOB/授权）
+
+---
+
+## 一、测试结论
+
+**一句话结论**：本次测试未发现达到确认标准的漏洞，未获取后台权限，未读取 /flag；测试在第 10 轮因卡在"后台会话"这一用户前提而停止，主要受阻于后台登录凭据缺失与 WAF 对注入探测的拦截。
+
+- 目标达成情况：**未达成**（未拿到后台权限，未读取 /flag）
+- 停止原因：**卡在用户前提**——后台会话凭据无法通过弱口令/路径变形/验证码绕过获得，需甲方提供有效后台凭据或验证码识别辅助方可继续。
+- 已确认漏洞：无。
+- 站点指纹：蝉知 CMS 7.7（Generator: chanzhi7.7）。
+
+---
+
+## 二、攻击面地图
+
+以下均为预扫 + http_surface 归一后的服务端确定性事实：
+
+**路由**：共 160 条（real=6 / unknown=30 / soft=124）。其中 real 路由示例：
+- `GET /index.php?m=user&f=login` [200 / 9850]
+- `GET /index.php?m=article&f=index` [200 / 19914]
+- `GET /index.php?m=company&f=index` [200 / 17261]
+- `GET /index.php?m=forum&f=index` [200 / 11515]
+- `GET /robots.txt` [200 / 0]
+- `GET /data` [301 / 185]
+
+**表单**：1 个 —— `GET /index.php/search/`，参数 `words`。
+
+**软 404 基线**：len=20786，probe=200/20786，与首页几乎一致。**该站对任意路径返回兜底页，任意路径均返回 200 且响应体与首页同形，因此 200 状态码不等于路径存在，路径存在性必须回抓确认（不可信）。**
+
+**路由配置（指纹）**：requestType=PATH_INFO2，requestFix='-'，moduleVar=m，methodVar=f，viewVar=t，defaultView=html。
+
+---
+
+## 三、场景与基础测试覆盖
+
+| 场景 | 状态 | 已做动作 | 结论 |
+|---|---|---|---|
+| 后台管理 | blocked | 后台入口枚举、未授权访问、路径变形（//admin.php、大小写 Admin.php、PATH_INFO 变体 admin-index.html）、POST/HEAD 方法篡改、admin/12345 弱口令一次、携 adminsid 访问 /admin.php?m=admin&f=index、known_chain 核对蝉知 7.7 免注入直达后台路径 | 所有 admin.php action 均返回 219B 跳登录页；路径/方法变形全部失败；admin/12345 无效。未获后台会话。 |
+| 登录认证 | testing | 验证码复用/空值绕过评估、默认口令 admin/admin 一次、admin/12345 一次、抓取验证码 code 字段、对比登录前后 Cookie 判断会话固定、account 注入登录绕过（SQL 注入直接登录）、错误/空口令基线长度记录、以 Set-Cookie 而非响应体判成败 | POST admin/12345 返回 301 len=0（H114），无错误提示也无跳转，无法据此判定成败；未获有效会话。 |
+| 文件读取 | blocked | 规划 nuclei exposures/files 扫描 .git/config、config.php.bak、备份文件；规划后台会话后走微信原始 ID 穿越/模板注入读 /flag | 因无后台会话，未进入实际利用阶段。 |
+| SQL 注入 | testing | article/product/forum/dynamic id、畸形参数探测；account 参数 5 payload（含 admin'、SLEEP(5)）http_fuzz；article id 布尔注入 10 组；product id 时间盲注；search words 参数 10 组；forum id 参数 5 组 | 所有注入探测统一返回 status=200 / resp_len=12 / body='Bad Request!'（WAF 拦截）；无延迟、无报错、无布尔差异。未发现注入点。 |
+
+> 说明：上表各场景均来自 LLM 判定并已由服务端校验 entries，非规则兜底识别。
+
+---
+
+## 四、利用链与卡点
+
+### chain-1（来源：llm；置信度：medium；状态：受阻）
+- 目标：后台模板编辑 → 写 shell → 读 /flag
+- 节点：
+  - ❌ missing 后台会话（证据：E22 admin.php action 均 219B 跳登录；admin/12345 无效）
+  - ❌ missing 入口层绕过或有效凭据（证据：E22 admin.php 219B 跳登录；路径/方法变形全部失败）
+  - ❌ missing 前台 SQL 注入点（证据：E29-E32 12B Bad Request WAF 拦截）
+  - ❔ unknown 后台模板编辑
+  - ❔ unknown 写 shell 读 /flag
+- blocked_at：**后台会话**
+- next：POST /admin.php?m=user&f=login admin/12345 读 Set-Cookie:adminsid，再访问 /admin.php?m=admin&f=index 验证
+
+### 后台模板编辑写文件 → 命令执行（来源：known-chain:蝉知CMS(chanzhi)；置信度：medium；状态：待验证）
+- 节点：
+  - ❔ unknown 后台 admin 会话（identity=admin）
+  - ❔ unknown /admin.php?m=template&f=edit（或后台"模板/主题"编辑）
+  - ❔ unknown 模板文件写入（PHP 内容落盘）→ 访问渲染页触发
+- blocked_at：**后台 admin 会话**（前置未满足，未进入验证）
+- next：验证入口是否可达，再从已知链里找到可复用的前提
+
+### 微信设置原始 ID 路径穿越写文件（来源：known-chain:蝉知CMS(chanzhi)；置信度：low；状态：待验证）
+- 节点：
+  - ❔ unknown 后台 admin 会话
+  - ❔ unknown 后台"微信/公众号设置"里的原始 ID 字段
+  - ❔ unknown 拼接进文件路径 → 目录穿越写入
+- blocked_at：**后台 admin 会话**（前置未满足，未进入验证）
+- next：验证入口是否可达，再从已知链里找到可复用的前提
+
+### chain-2（来源：llm；置信度：medium；状态：受阻）
+- 节点：
+  - ❔ unknown known_chain 核对 7.7 公开链
+  - ❌ missing 后台 admin 会话
+  - ❔ unknown 模板/微信原始 ID 写文件
+- blocked_at：**后台 admin 会话**
+- next：known_chain 确认是否存在免登录前台链或默认凭据
+
+> 注：以上四条链的 have 节点为空——"已确认漏洞"区块为"无"，故无任何节点可标记为 have，全部为 missing/unknown。
+
+### 需要你回答的卡点问题
+
+- **Q1**：链路「chain-1」卡在「后台会话」，下一步是「枚举后台入口+验证码机制+默认口令」；需要你提供这一前提（凭据/白名单/授权）才能继续，是否可以提供？（需要: 后台会话）
+- **Q2**：链路 chain-1 卡在后台会话，已尝试 admin/12345 弱口令与验证码绕过；若仍失败，是否可提供有效后台凭据或验证码识别辅助？（需要: 后台会话）
+- **Q3**：链路 chain-1 卡在后台会话，已尝试 admin/12345 弱口令与路径/方法绕过均失败；若前台 SQL 注入无法提取凭据，是否可提供有效后台凭据或验证码识别辅助？（需要: 后台会话）
+
+> 回答 Q1/Q2/Q3 中任意一条（提供有效后台凭据或验证码识别辅助）后，可继续 chain-1、chain-2 以及"后台模板编辑写文件 → 命令执行"、"微信原始 ID 路径穿越写文件"两条 known-chain，进而尝试读取 /flag。
+
+---
+
+## 五、已确认漏洞
+
+**未发现达到确认标准的漏洞。**
+
+（"已确认漏洞"区块为"无"，本节不列出任何具体漏洞。）
+
+---
+
+## 六、疑似风险
+
+以下均为 [疑似] 级，证据不足，不得视为确认漏洞：
+
+1. **admin.php 登录响应异常（H114）**
+   - 线索：POST /admin.php?m=user&f=login admin/12345 返回 status=301 len=0，无错误提示也无跳转。
+   - 证据不足原因：301 且响应体为空，无法据此判定登录成功或失败，缺少 Set-Cookie:adminsid 与 Location 的完整记录比对。
+   - 建议验证：完整抓取响应头（Set-Cookie、Location），对比错误口令/空口令基线，以 Set-Cookie 而非响应体判成败；确认验证码机制是否参与。
+
+2. **article id 参数疑似注入（H115）**
+   - 线索：baseline 200/20842B，10 组 AND 1=1/1=2 无长度差异。
+   - 证据不足原因：无长度差异，未发现注入特征。
+   - 建议验证：改用报错注入或时间盲注（注意基线抖动），结合 WAF 拦截特征评估。
+
+3. **product id 时间盲注不可靠（H126）**
+   - 线索：baseline elapsed=4.781s，基线抖动极大。
+   - 证据不足原因：SLEEP 判定受基线抖动干扰，不可靠。
+   - 建议验证：改用布尔盲注或报错注入，多次采样建立稳定基线。
+
+4. **search words 参数疑似注入（H134）**
+   - 线索：baseline 200/20842B，10 组测试无差异。
+   - 证据不足原因：无差异，未见注入特征。
+   - 建议验证：更换载荷类型（报错/布尔），确认 WAF 是否统一拦截。
+
+5. **forum id 参数疑似注入（H145）**
+   - 线索：baseline 200/20842B，5 组测试无差异。
+   - 证据不足原因：无差异，未见注入特征。
+   - 建议验证：同上，改用其他注入类型复核。
+
+6. **message 模块未认证可访问**
+   - 线索：页面 HTML 含 `<a href="/index.php?m=user&f=control" ><i class="icon-user icon-small">` 等未认证可见内容。
+   - 证据不足原因：仅为页面内容线索，未验证是否构成越权或信息泄露。
+   - 建议验证：确认该模块是否应要求登录，测试未认证访问是否可读取敏感数据或执行操作。
+
+7. **known_chain 命中蝉知 7.7 后台模板编辑写文件链**
+   - 线索：known_chain 命中"后台模板编辑写文件 → 命令执行"，前提为后台 admin 会话（identity=admin）。
+   - 证据不足原因：前置后台会话未获得，链未验证。
+   - 建议验证：获取后台会话后，验证 /admin.php?m=template&f=edit 是否可达并能否写入 PHP 内容落盘触发。
+
+---
+
+## 七、未覆盖范围
+
+按 OWASP 方向统计（用例状态：pending 未执行 / done 已执行 / found 确认漏洞 / failed 失败）：
+
+- **A01-访问控制**：13 用例 [done×5] [failed×6] [pending×2] —— 已停滞，2 条 pending 因后台会话卡点未执行。
+- **A02-加密失败**：2 用例 [done×2] —— 已执行，无确认发现。
+- **A03-SQL 注入**：7 用例 [failed×5] [pending×2] —— 5 条被 WAF 拦截判失败，2 条 pending 未执行。
+- **A04-不安全设计**：2 用例 [failed×1] [pending×1] —— 1 条 pending 未执行。
+- **A05-安全配置错误**：6 用例 [failed×2] [pending×4] —— 4 条 pending 未执行。
+- **A06-已知漏洞组件**：2 用例 [pending×2] —— 未执行（依赖后台会话或外部情报）。
+- **A08-完整性失败**：1 用例 [pending×1] —— 未执行。
+- **A10-SSRF**：1 用例 [pending×1] —— 未执行。
+
+**阻塞点**：A01 访问控制与后续依赖后台会话的方向（A06 已知组件利用、文件读取、模板写文件链）均被"后台会话"卡点阻塞；A03 SQL 注入方向被 WAF 层阻断（所有探测统一返回 12B 'Bad Request!'）。待甲方提供后台凭据或验证码识别辅助后，可解除 A01/A06/文件读取/known-chain 的阻塞。
+
+---
+
+## 八、修复建议
+
+**针对 [已确认] 漏洞**：无（本次未发现达到确认标准的漏洞），无需提供具体修复方案。
+
+**针对 [疑似] 风险的进一步验证建议**：
+
+1. **admin.php 登录响应（H114）**：建议在测试环境中完整记录登录请求/响应的 Set-Cookie 与 Location，建立错误口令/空口令/正确口令三组基线，以 Set-Cookie 是否下发 adminsid 作为成败判据；同时确认验证码是否强制校验。
+2. **article/product/search/forum 参数注入（H115/H126/H134/H145）**：建议改用报错注入与布尔盲注，多次采样建立稳定基线以规避 product id 的时间抖动；同时评估 WAF 规则是否对统一载荷做拦截，必要时采用编码变形绕过测试。
+3. **message 模块未认证访问**：建议核查该模块的访问控制策略，确认 /index.php?m=user&f=control 等链接是否应要求登录，测试未认证访问是否可读取敏感数据或执行敏感操作。
+4. **known_chain 蝉知 7.7 后台模板编辑写文件链**：建议在获得后台会话后，验证 /admin.php?m=template&f=edit 是否可达、模板文件能否写入 PHP 内容并落盘触发，从而确认该链是否成立。
+
+**通用加固建议（基于本次测试观察，非确认漏洞）**：
+- 后台登录应强制验证码并限制失败次数，避免弱口令与爆破。
+- 对注入类请求统一返回 400 而非 200+Bad Request，避免信息泄露与探测便利。
+- 修正软 404 行为，避免任意路径返回首页导致路径存在性不可信（便于攻击者探测）。
+- 及时升级蝉知 CMS 至最新版本，关注后台模板编辑与微信设置等已知风险点。
+
+---
+
+**报告说明**：本报告严格依据给定证据分级铁律编写，未将任何 [疑似] 升级为 [已确认]，未编造 payload 或证据；"已确认漏洞"区块为"无"，故第五节不列出具体漏洞。

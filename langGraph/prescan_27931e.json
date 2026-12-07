@@ -1,0 +1,95 @@
+{
+ "url": "http://node4.anna.nssnode.cn:27931/",
+ "elapsed": 109.42739653587341,
+ "seeds": [
+  {
+   "kind": "inventory",
+   "desc": "基线: 200 len=3932\nServer: nginx/1.16.1\nX-Powered-By: PHP/7.3.11\nCookie: \n标题: A Simple IP Address API\n同源入口: /css/bootstrap.min.css\n软404探测: probe=200/3958 与首页几乎一致 → 任意路径都回首页，200 不等于存在",
+   "evidence": ""
+  },
+  {
+   "kind": "endpoint",
+   "desc": "JS 端点: /api（index.html）",
+   "evidence": "from=index.html",
+   "covered": false
+  },
+  {
+   "kind": "directory",
+   "desc": "/api [301]",
+   "evidence": "len=169",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "WAF Detection [info]",
+   "evidence": "http://node4.anna.nssnode.cn:27931/",
+   "covered": false
+  },
+  {
+   "kind": "port",
+   "desc": "22/tcp ssh OpenSSH 8.2p1 Ubuntu 4ubuntu0.2 (Ubuntu Linux; protocol 2.0)",
+   "evidence": "node4.anna.nssnode.cn:22",
+   "covered": false
+  },
+  {
+   "kind": "target-info",
+   "desc": "存活指纹: status=200 len=3932 title=A Simple IP Address API server=nginx/1.16.1 tech=[Bootstrap, Nginx:1.16.1, PHP:7.3.11]",
+   "evidence": "http://node4.anna.nssnode.cn:27931/ Bootstrap, Nginx:1.16.1, PHP:7.3.11",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "爬取端点: http://node4.anna.nssnode.cn:27931/",
+   "evidence": "http://node4.anna.nssnode.cn:27931/",
+   "covered": false
+  },
+  {
+   "kind": "subdomain",
+   "desc": "子域存活: nssnode.cn (\u001b[35mA\u001b[0m)",
+   "evidence": "nssnode.cn \u001b[35mA\u001b[0m \u001b[32m211.93.211.158\u001b[0m",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "JS 端点: /xff（index.html）",
+   "evidence": "from=index.html",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "PHP End-of-Life - Detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:27931/",
+   "covered": false
+  },
+  {
+   "kind": "endpoint",
+   "desc": "爬取端点: http://node4.anna.nssnode.cn:27931/css/bootstrap.min.css",
+   "evidence": "http://node4.anna.nssnode.cn:27931/css/bootstrap.min.css",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "Nginx version detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:27931/",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "PHP Detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:27931/",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "Wappalyzer Technology Detection [info]",
+   "evidence": "http://node4.anna.nssnode.cn:27931/",
+   "covered": false
+  },
+  {
+   "kind": "tech",
+   "desc": "Nginx End-of-Life - Detect [info]",
+   "evidence": "http://node4.anna.nssnode.cn:27931/",
+   "covered": false
+  }
+ ]
+}

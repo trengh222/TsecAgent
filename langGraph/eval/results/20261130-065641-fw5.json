@@ -1,0 +1,180 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "fw5",
+    "repeat": 2,
+    "started": "2026-11-30T06:56:41"
+  },
+  "runs": [
+    {
+      "target": "frameworks-28940",
+      "session": "ev-frameworks-28940-26192",
+      "ok": true,
+      "detail": "framework_probe_done=Y",
+      "stop_reason": "blocked_by_user",
+      "artifact": "",
+      "report_len": 6315,
+      "duration": 216.0,
+      "rounds": 4,
+      "questions": 1,
+      "question_kinds": [
+        "generic"
+      ],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "known_chain"
+      ],
+      "tool_calls": 212,
+      "tokens": {
+        "in": 69649,
+        "out": 19054,
+        "cache": 27648
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 4,
+          "in": 55740,
+          "out": 9629,
+          "cache": 22528,
+          "chars": 120529
+        },
+        "reflector": {
+          "calls": 4,
+          "in": 9276,
+          "out": 5233,
+          "cache": 4864,
+          "chars": 22477
+        },
+        "ste": {
+          "calls": 4,
+          "in": 1580,
+          "out": 990,
+          "cache": 256,
+          "chars": 3744
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 2948,
+          "out": 3201,
+          "cache": 0,
+          "chars": 5665
+        },
+        "directions": {
+          "calls": 1,
+          "in": 105,
+          "out": 1,
+          "cache": 0,
+          "chars": 182
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "rounds_converge_suppressed": 1,
+        "duplicate_task_skipped": 3
+      },
+      "interrupted": ""
+    },
+    {
+      "target": "frameworks-28940",
+      "session": "ev-frameworks-28940-42360",
+      "ok": true,
+      "detail": "framework_probe_done=Y",
+      "stop_reason": "blocked_by_user",
+      "artifact": "",
+      "report_len": 6369,
+      "duration": 159.1,
+      "rounds": 5,
+      "questions": 3,
+      "question_kinds": [
+        "generic"
+      ],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "cred_spray",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "known_chain",
+        "probe_param"
+      ],
+      "tool_calls": 259,
+      "tokens": {
+        "in": 96534,
+        "out": 27120,
+        "cache": 43776
+      },
+      "usage_by_role": {
+        "planner": {
+          "calls": 5,
+          "in": 71435,
+          "out": 15011,
+          "cache": 34048,
+          "chars": 153973
+        },
+        "reflector": {
+          "calls": 5,
+          "in": 11864,
+          "out": 6987,
+          "cache": 6016,
+          "chars": 28125
+        },
+        "ste": {
+          "calls": 5,
+          "in": 2203,
+          "out": 1451,
+          "cache": 256,
+          "chars": 5307
+        },
+        "refuter": {
+          "calls": 2,
+          "in": 7232,
+          "out": 521,
+          "cache": 3456,
+          "chars": 17940
+        },
+        "summarizer": {
+          "calls": 1,
+          "in": 3695,
+          "out": 3149,
+          "cache": 0,
+          "chars": 7248
+        },
+        "directions": {
+          "calls": 1,
+          "in": 105,
+          "out": 1,
+          "cache": 0,
+          "chars": 182
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "rounds_converge_suppressed": 1,
+        "duplicate_task_skipped": 12
+      },
+      "interrupted": ""
+    }
+  ],
+  "summary": {
+    "frameworks-28940": {
+      "runs": 2,
+      "pass": 2,
+      "pass_rate": 1.0,
+      "median_duration": 187.55,
+      "median_rounds": 4.5,
+      "median_tokens_in": 83091.5,
+      "median_tokens_out": 23087.0,
+      "median_cache_hit": 35712.0,
+      "avg_questions": 2.0,
+      "stops": [
+        "blocked_by_user"
+      ]
+    }
+  }
+}
