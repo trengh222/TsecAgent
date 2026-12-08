@@ -61,9 +61,9 @@ _HTTPX_BIN = os.path.join(_TOOLS_DIR, "httpx.exe")          # 存活+指纹（st
 _KATANA_BIN = os.path.join(_TOOLS_DIR, "katana.exe")        # 主动爬虫（JS/表单/API 端点）
 _NAABU_BIN = os.path.join(_TOOLS_DIR, "naabu.exe")          # 广扫端口（喂 nmap -sV 精测）
 _GAU_BIN = os.path.join(_TOOLS_DIR, "gau.exe")              # 历史 URL 聚合（Common Crawl/OTX 等）
-_NUCLEI_TEMPLATES = os.path.join(
-    os.path.dirname(_SECKNOWLEDGE_DIR), "nuclei-templates",
-)
+_NUCLEI_TEMPLATES = os.path.normpath(os.path.join(
+    os.path.dirname(_SECKNOWLEDGE_DIR), "..", "corpus", "nuclei-templates",
+))
 
 # 预扫种子里属于"确定性事实"的 kind：目录/端点/JS 线索/指纹/端口/子域。
 # 这些是扫描器与解析器直接产出的客观结果，注入 Planner 时不做条数裁剪；

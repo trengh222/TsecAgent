@@ -14,13 +14,13 @@
 
     # 导入 Payloads
     viking.import_static_knowledge(
-        source_path="deepagent/knowledge/reference/PayloadsAllTheThings/PayloadsAllTheThings-master",
+        source_path="deepagent/knowledge/corpus/PayloadsAllTheThings/PayloadsAllTheThings-master",
         category="payloads"
     )
 
     # 导入 HowToHunt
     viking.import_static_knowledge(
-        source_path="deepagent/knowledge/reference/HowToHunt/HowToHunt-master",
+        source_path="deepagent/knowledge/corpus/HowToHunt/HowToHunt-master",
         category="howtohunt"
     )
 """

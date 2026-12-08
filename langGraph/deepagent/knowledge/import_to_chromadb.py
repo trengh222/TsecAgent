@@ -64,6 +64,7 @@ logger = structlog.get_logger(__name__)
 
 # ── 路径配置 ──────────────────────────────────────────────────────────
 REFERENCE_DIR = Path(__file__).parent / "reference"
+CORPUS_DIR = Path(__file__).parent / "corpus"
 # L6：与查询端共用同一份路径解析（见 knowledge/paths.py）
 try:
     from .paths import default_chroma_path
@@ -417,8 +418,8 @@ def import_payloads(importer: ChromaImporter) -> int:
     """导入 PayloadsAllTheThings。"""
     # 尝试多个可能的路径
     candidates = [
-        REFERENCE_DIR / "PayloadsAllTheThings" / "PayloadsAllTheThings-master",
-        REFERENCE_DIR / "PayloadsAllTheThings",
+        CORPUS_DIR / "PayloadsAllTheThings" / "PayloadsAllTheThings-master",
+        CORPUS_DIR / "PayloadsAllTheThings",
     ]
     source = None
     for c in candidates:
@@ -427,7 +428,7 @@ def import_payloads(importer: ChromaImporter) -> int:
             break
     if not source:
         # clone 后直接就是文件
-        source = REFERENCE_DIR / "PayloadsAllTheThings"
+        source = CORPUS_DIR / "PayloadsAllTheThings"
 
     return import_markdown_dir(importer, source, "payloads", "PayloadsAllTheThings")
 
@@ -435,8 +436,8 @@ def import_payloads(importer: ChromaImporter) -> int:
 def import_howtohunt(importer: ChromaImporter) -> int:
     """导入 HowToHunt。"""
     candidates = [
-        REFERENCE_DIR / "HowToHunt" / "HowToHunt-master",
-        REFERENCE_DIR / "HowToHunt",
+        CORPUS_DIR / "HowToHunt" / "HowToHunt-master",
+        CORPUS_DIR / "HowToHunt",
     ]
     source = None
     for c in candidates:
@@ -444,14 +445,14 @@ def import_howtohunt(importer: ChromaImporter) -> int:
             source = c
             break
     if not source:
-        source = REFERENCE_DIR / "HowToHunt"
+        source = CORPUS_DIR / "HowToHunt"
 
     return import_markdown_dir(importer, source, "howtohunt", "HowToHunt")
 
 
 def import_wstg(importer: ChromaImporter) -> int:
     """导入 OWASP WSTG。"""
-    wstg_dir = REFERENCE_DIR / "wstg"
+    wstg_dir = CORPUS_DIR / "wstg"
     if not wstg_dir.exists():
         print("[WARN]  WSTG 目录不存在")
         return 0
@@ -479,7 +480,7 @@ def import_wstg(importer: ChromaImporter) -> int:
 
 def import_hacktricks(importer: ChromaImporter) -> int:
     """导入 HackTricks。"""
-    ht_dir = REFERENCE_DIR / "hacktricks"
+    ht_dir = CORPUS_DIR / "hacktricks"
     if not ht_dir.exists():
         print("[WARN]  HackTricks 目录不存在")
         return 0
@@ -488,7 +489,7 @@ def import_hacktricks(importer: ChromaImporter) -> int:
 
 def import_nuclei(importer: ChromaImporter) -> int:
     """导入 Nuclei Templates。"""
-    nuclei_dir = REFERENCE_DIR / "nuclei-templates"
+    nuclei_dir = CORPUS_DIR / "nuclei-templates"
     if not nuclei_dir.exists():
         print("[WARN]  Nuclei Templates 目录不存在")
         return 0

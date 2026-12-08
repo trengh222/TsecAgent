@@ -44,6 +44,7 @@ import structlog
 logger = structlog.get_logger(__name__)
 
 REFERENCE_DIR = Path(__file__).parent / "reference"
+CORPUS_DIR = Path(__file__).parent / "corpus"
 # L6：与 import_to_chromadb / KnowledgeExecutor 共用同一路径解析
 CHROMA_PATH = default_chroma_path()
 
@@ -87,7 +88,7 @@ def _clone_repo(url: str, dest: Path, depth: int = 1) -> bool:
 
 def clone_wstg() -> Path | None:
     """下载 OWASP WSTG 仓库。"""
-    dest = REFERENCE_DIR / "wstg"
+    dest = CORPUS_DIR / "wstg"
     print("\n📥 下载 OWASP WSTG...")
     if _clone_repo("https://github.com/OWASP/wstg.git", dest):
         return dest
@@ -96,7 +97,7 @@ def clone_wstg() -> Path | None:
 
 def clone_hacktricks() -> Path | None:
     """下载 HackTricks 仓库。"""
-    dest = REFERENCE_DIR / "hacktricks"
+    dest = CORPUS_DIR / "hacktricks"
     print("\n📥 下载 HackTricks...")
     if _clone_repo("https://github.com/hacktricks-wiki/hacktricks.git", dest):
         return dest
@@ -391,7 +392,7 @@ def _import_chunk_to_viking(viking: VikingKnowledgeBackend, uri: str, title: str
 
 def import_nuclei_templates(viking: VikingKnowledgeBackend) -> int:
     """导入 Nuclei 模板到 OpenViking。"""
-    nuclei_dir = REFERENCE_DIR / "nuclei-templates"
+    nuclei_dir = CORPUS_DIR / "nuclei-templates"
     if not nuclei_dir.exists():
         print("⚠️  Nuclei templates 目录不存在，请先 clone 仓库")
         return 0
@@ -475,7 +476,7 @@ def import_dictionary(viking: VikingKnowledgeBackend) -> int:
 def import_wstg(viking: VikingKnowledgeBackend) -> int:
     """导入 OWASP WSTG，如果目录不存在则尝试自动 clone。"""
     candidates = [
-        REFERENCE_DIR / "wstg",
+        CORPUS_DIR / "wstg",
         REFERENCE_DIR / "wstg_temp",
         REFERENCE_DIR / "wstg/docs",
     ]
@@ -547,7 +548,7 @@ def import_wstg(viking: VikingKnowledgeBackend) -> int:
 
 def import_hacktricks(viking: VikingKnowledgeBackend) -> int:
     """导入 HackTricks，如果目录不存在则尝试自动 clone。"""
-    ht_dir = REFERENCE_DIR / "hacktricks"
+    ht_dir = CORPUS_DIR / "hacktricks"
     if not ht_dir.exists():
         print("⚠️  HackTricks 目录不存在，尝试自动下载...")
         cloned = clone_hacktricks()
@@ -613,9 +614,9 @@ def main():
 
     # 如果需要 clone
     if do_clone_all or do_all:
-        if not (REFERENCE_DIR / "wstg").exists():
+        if not (CORPUS_DIR / "wstg").exists():
             clone_wstg()
-        if not (REFERENCE_DIR / "hacktricks").exists():
+        if not (CORPUS_DIR / "hacktricks").exists():
             clone_hacktricks()
 
     # 初始化
@@ -642,14 +643,14 @@ def main():
 
     if do_all or do_payloads:
         results["PayloadsAllTheThings"] = viking.import_static_knowledge(
-            source_path=str(REFERENCE_DIR / "PayloadsAllTheThings" / "PayloadsAllTheThings-master"),
+            source_path=str(CORPUS_DIR / "PayloadsAllTheThings" / "PayloadsAllTheThings-master"),
             category="PayloadsAllTheThings",
             file_pattern="*.md",
         )
 
     if do_all or do_howtohunt:
         results["HowToHunt"] = viking.import_static_knowledge(
-            source_path=str(REFERENCE_DIR / "HowToHunt" / "HowToHunt-master"),
+            source_path=str(CORPUS_DIR / "HowToHunt" / "HowToHunt-master"),
             category="HowToHunt",
             file_pattern="*.md",
         )

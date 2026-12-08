@@ -15,6 +15,8 @@ __pycache__/
 data/
 
 # 第三方大体积知识库（数百MB，clone 后按需自行下载，不入库）
+# 2026-12-08：RAG/扫描器语料统一收进 knowledge/corpus/（运行时不再直读，仅导入/模板用）
+langGraph/deepagent/knowledge/corpus/
 langGraph/deepagent/knowledge/reference/PayloadsAllTheThings/
 langGraph/deepagent/knowledge/reference/HowToHunt/
 langGraph/deepagent/knowledge/reference/hacktricks/
