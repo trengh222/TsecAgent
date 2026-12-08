@@ -869,10 +869,44 @@ class PlannerMixin:
         except Exception as _e_sk:  # noqa: BLE001
             _skills_text = ""
             logger.warning("planner_skills_hint_failed", error=str(_e_sk)[:120])
+        # P0-1/P0-2/P0-3：假设账本 + 滚动状态卡 + 观测层（确定性生成，不调 LLM）
+        _hyp_text = ""
+        _brief_text = ""
+        _obs_text = ""
+        try:
+            from .. import hypothesis as _hyp_mod
+            from .. import state_brief as _sb_mod
+            from .. import observation as _obs_mod
+            _led0 = list(getattr(state.planner, "hypotheses", None) or [])
+            _hyp_text = _hyp_mod.render(_led0)
+            _refl = getattr(state.planner, "latest_reflection", None) or {}
+            _brief_text = _sb_mod.build(
+                round_no=int(state.execution_round or 0),
+                max_rounds=int(getattr(state, "max_rounds", 0) or 0),
+                target=str(getattr(state, "target", "") or ""),
+                artifact=str((getattr(state.planner, "goal_artifact", None) or {}).get("token") or ""),
+                reportable=list(getattr(state.planner, "findings", None) or []),
+                hypotheses=_led0,
+                blockers=list(getattr(state.planner, "question_blockers", None) or []),
+                next_steps=list(_refl.get("suggested_next_steps") or []),
+                tool_calls=len(getattr(state, "current_results", None) or []),
+            )
+            _obs_text = _obs_mod.render(list(getattr(state.planner, "observations", None) or []))
+        except Exception as _eh0:  # noqa: BLE001
+            logger.warning("planner_p0_hint_failed", error=str(_eh0)[:120])
+        if _brief_text and len(surface_facts_hint or "") > 1400:
+            try:
+                surface_facts_hint = surface_facts.render_prompt(state.planner.surface, max_chars=1200)
+                logger.info("planner_surface_compacted", chars=len(surface_facts_hint))
+            except Exception as _esc:  # noqa: BLE001
+                logger.warning("planner_surface_compact_failed", error=str(_esc)[:120])
         hint_block, _hint_stats = _assemble_hint_block([
+            ("state_brief", _brief_text, _HINT_TIER_T0),
+            ("hypotheses", _hyp_text, _HINT_TIER_T0),
+            ("observations", _obs_text, _HINT_TIER_T1),
             ("focus", focus_view_text, _HINT_TIER_T0),
-            ("knowledge_binding", _binding_text, _HINT_TIER_T0),
-            ("facts", _facts_text, _HINT_TIER_T1),
+            ("knowledge_binding", _binding_text, _HINT_TIER_T1 if _brief_text else _HINT_TIER_T0),
+            ("facts", _facts_text, _HINT_TIER_T2 if _brief_text else _HINT_TIER_T1),
             ("skills", _skills_text, _HINT_TIER_T1),
             ("dup_tasks", _dup_brief, _HINT_TIER_T0),
             ("scope", scope_view, _HINT_TIER_T0),
@@ -880,22 +914,22 @@ class PlannerMixin:
             ("evidence_gap", evidence_gap_hint, _HINT_TIER_T0),
             ("route_grammar", route_hint, _HINT_TIER_T0),
             ("tried_payloads", tried_payloads_hint, _HINT_TIER_T5),
-            ("same_output", same_output_hint, _HINT_TIER_T0),
+            ("same_output", same_output_hint, _HINT_TIER_T1 if _brief_text else _HINT_TIER_T0),
             ("kb_payloads", kb_hint, _HINT_TIER_T5),
             ("skill_payloads", skill_hint, _HINT_TIER_T4),
             ("ctf_payloads", ctf_hint, _HINT_TIER_T5),
             ("domain", domain_hint, _HINT_TIER_T5),
             ("scenario_catalog", scenario_hint, _HINT_TIER_T5),
             ("scenario_payload", scenario_payload_hint, _HINT_TIER_T2),
-            ("surface_skeleton", surface_hint, _HINT_TIER_T2),
+            ("surface_skeleton", surface_hint, _HINT_TIER_T5 if _brief_text else _HINT_TIER_T2),
             ("bootstrap", bootstrap_hint, _HINT_TIER_T3),
             ("cwe_patterns", pattern_hint, _HINT_TIER_T5),
-            ("chain_notes", chain_hint, _HINT_TIER_T1),
+            ("chain_notes", chain_hint, _HINT_TIER_T2 if _brief_text else _HINT_TIER_T1),
             # 侦察种子原文是"归一后事实"的超集、体积却是它的 6 倍（实测
             # 16.6k vs 2.8k），因此降为 T2；事实由 surface_facts 段常驻 T0。
             ("scan_seeds", scan_hint, _HINT_TIER_T2),
-            ("threat_model", threat_hint, _HINT_TIER_T0),
-            ("asset_panel", asset_hint, _HINT_TIER_T1),
+            ("threat_model", threat_hint, _HINT_TIER_T1 if _brief_text else _HINT_TIER_T0),
+            ("asset_panel", asset_hint, _HINT_TIER_T2 if _brief_text else _HINT_TIER_T1),
             ("next_hops", next_hops_hint, _HINT_TIER_T2),
             ("steering", steering_hint, _HINT_TIER_T0),
             ("blockers", blockers_view, _HINT_TIER_T0),
@@ -903,7 +937,7 @@ class PlannerMixin:
             ("consent", consent_view, _HINT_TIER_T0),
             # 归一后的攻击面事实：路由/表单/参数/软404 基线，Planner 的地基，
             # 2026-11-27 因种子段吃满预算被丢 19/19 轮，Planner 只能盲打。
-            ("surface_facts", surface_facts_hint, _HINT_TIER_T0),
+            ("surface_facts", surface_facts_hint, _HINT_TIER_T1 if _brief_text else _HINT_TIER_T0),
             ("scenario_recognition", scenario_recog_hint, _HINT_TIER_T3),
             ("framework_view", framework_view, _HINT_TIER_T1),
             ("js_intel", js_view, _HINT_TIER_T1),
@@ -914,7 +948,8 @@ class PlannerMixin:
             ("baseline_matrix", baseline_hint, _HINT_TIER_T0),
             ("param_hunt", param_hunt_hint, _HINT_TIER_T0),
             ("pivot", pivot_instruction, _HINT_TIER_T0),
-        ], guarantee_tier=_HINT_TIER_T1)
+        ], budget=(min(_planner_hint_budget(), 10500) if _brief_text else None),
+           guarantee_tier=_HINT_TIER_T1)
         logger.info("planner_hint_sizes", **_hint_stats["sizes"])
         logger.info(
             "planner_hints_budget",
@@ -944,6 +979,16 @@ class PlannerMixin:
             plan = _extract_json(content)
             if plan and plan.get("tasks"):
                 state.current_tasks = plan.get("tasks")
+                try:
+                    from .. import hypothesis as _hyp_mod
+                    _miss = _hyp_mod.validate_tasks(
+                        state.current_tasks,
+                        list(getattr(state.planner, "hypotheses", None) or []))
+                    if _miss:
+                        logger.warning("hypothesis_gate_missing",
+                                       round=state.execution_round, tasks=_miss[:6])
+                except Exception as _eh1:  # noqa: BLE001
+                    logger.warning("hypothesis_gate_failed", error=str(_eh1)[:120])
 
                 # ── 首轮确定性动作（不依赖模型自觉）────────────
                 if state.execution_round == 0:

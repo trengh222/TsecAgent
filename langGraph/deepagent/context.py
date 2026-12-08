@@ -26,6 +26,11 @@ class PlannerContext(BaseModel):
     budget_used: Dict[str, Any] = Field(default_factory=dict)
     run_started_at: float = 0.0
 
+    # P0：假设账本 / 滚动状态卡 / 观测层（planner 与 reflector 共享）
+    hypotheses: List[Dict[str, Any]] = Field(default_factory=list)
+    state_brief: str = ""
+    observations: List[Dict[str, Any]] = Field(default_factory=list)
+
     planning_history: List[Dict[str, Any]] = Field(default_factory=list)
     rejected_strategies: Dict[str, str] = Field(default_factory=dict)
     long_term_goals: List[str] = Field(default_factory=list)

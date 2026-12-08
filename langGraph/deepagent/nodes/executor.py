@@ -990,6 +990,14 @@ class ExecutorMixin:
                     _assigned.add(id(t))
                 exec_results = await asyncio.gather(*(run_one(t) for t in wave))
                 results.extend(exec_results)
+                try:
+                    from .. import observation as _obs_mod
+                    _obs = list(getattr(state.planner, "observations", None) or [])
+                    for _tw, _rw in zip(wave, exec_results):
+                        _obs.append(_obs_mod.observe(_tw, _rw or {}))
+                    state.planner.observations = _obs[-40:]
+                except Exception as _eob:  # noqa: BLE001
+                    logger.warning("executor_observation_failed", error=str(_eob)[:120])
                 # 分道统计：让 Planner/Reflector 侧日志可见各模态路径的产出分布
                 _lane_count: Dict[str, int] = {}
                 for r in exec_results:

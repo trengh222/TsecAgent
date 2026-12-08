@@ -775,3 +775,31 @@ login_session: {"ok": true, "reason": "", "cookie_names": ["adminsid"],
 - exchange_ids 只关联到证据条目，不等价于 Caido 流量 id（外部流量仍靠
   `evidence.response` 原文对照）；
 - SARIF 的 `ruleId` 在无 CWE 映射时用 `SEC-<TYPE>`，GitHub 侧显示为自定义规则。
+
+## 十九、P0 推理地基（2026-12-07）
+
+**目标**：让 agent 每轮"有明确的验证靶子、读压缩后的状态、看结构化观测"，而不是重读原始 JSON。
+
+| 项 | 实现 | 文件 |
+|---|---|---|
+| P0-1 假设账本 | `Hypothesis`（claim/test/expected_signal/status/evidence/note），按 id 合并、同 claim 去重；planner 每轮只带"开放 ≤5 + 已否证 ≤6"；任务未绑定假设时记 `hypothesis_gate_missing` | `deepagent/hypothesis.py`、`nodes/planner.py` |
+| P0-2 滚动状态卡 | `state_brief.build()` 确定性生成（目标/轮次/工具数/目标物/已确认/开放假设/已否证/阻塞/下一手），≤1800 字符，作为 T0 段注入 planner | `deepagent/state_brief.py`、`nodes/planner.py` |
+| P0-3 观测层 | 每个工具结果压成 `changed/signal/implication` 三行（目标物/命令执行/源码泄露/认证跳转/拒绝/异常/404 七类信号），保留最近 40 条 | `deepagent/observation.py`、`nodes/executor.py` |
+
+**LLM 必填不靠谱时的兜底**：`hypothesis.from_reflection()` 从 `confirmed_vuln/next_direction/blocker_updates` 推导条目，保证账本不会因模型漏字段而空转。
+
+**实测（本地 28935，盲跑）**：
+- planner 提示词：15,585 → 13,983 字符（预算 14,000，自动挤掉 `ctf_payloads/domain/cwe_patterns`）；首轮 10,767；
+- `reflector_hypothesis_updated open=1 total=3`；
+- `hypothesis_gate_missing` 在第 1 轮触发一次（任务未绑定假设，软门禁只记录不阻塞）；
+- 报告正常生成，`goal_achieved`。
+
+**已知未闭环**：状态卡目前"加法"注入（未把 surface/chains 原文降档替换，降幅有限）；假设绑定仍是软校验（是否升硬门禁需再跑一轮观察误伤）；`state_brief` 优先用反思器版本、未启用时用确定性版本。
+
+**测试**：`tests/test_p0_reasoning.py` 11 例；全量 **903 passed**。
+
+**补充（同日复跑）**：知识绑定/同输出/威胁模型三段在状态卡存在时降为 T1，实测 planner 原始段 15,994 → 13,921 字符（预算 14,000）；假设账本跨轮累积到 `open=2 total=6`。仍未达到 ≤10k 目标，原因在 surface_facts/skeleton 等 T0 原文段，下一步按“状态卡替换原文”继续压。
+
+**第二步（状态卡替换原文）**：`surface_facts` 在卡存在时重渲染为 1200 字符短版并降为 T1；`surface_skeleton` 降 T5，`asset_panel/chain_notes/facts` 降 T2；卡存在时提示词预算收紧为 `min(默认, 10500)`。实测长篇段 `15,577 → 10,395` 字符（预算 10,500，自动丢弃 `asset_panel/skill_payloads/kb_payloads/ctf_payloads/domain/surface_skeleton/cwe_patterns`），e2e 仍 `goal_achieved`，全量 903 passed。
+
+**代价/风险**：预算收紧后手册类补充段（产品 payload、CVE 模式）在段多时会整段丢弃；首轮 `bootstrap` 若与种子段叠加可能被截断。后续可按"命中场景才注入对应 payload 段"替代全量塞入。
