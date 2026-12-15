@@ -20,6 +20,7 @@ from deepagent.graph_support import (
     _request_shape,
 )
 from deepagent.nodes.executor import (
+    _admin_page_ok,
     _http_sig,
     _landing_candidates,
     _login_verdict,
@@ -187,6 +188,15 @@ def test_login_verdict_success_on_welcome_text():
 def test_login_verdict_unknown_for_plain_page():
     assert _login_verdict(method="GET", url="http://t.local/about",
                           status=200, location="", body="hello", cookie_set=False) == "unknown"
+
+
+def test_admin_page_ok_rejects_login_page():
+    """admin 路径的登录页 200 不是后台页，不能据此把未登录会话记成已认证。"""
+    login_body = '<form><input name="f"><input type="password" name="p"></form>'
+    assert _admin_page_ok("http://t.local/admin.php?m=user&f=login", 200, login_body) is False
+    assert _admin_page_ok("http://t.local/admin.php?m=admin&f=index", 200,
+                          "<h1>管理后台</h1>") is True
+    assert _admin_page_ok("http://t.local/admin.php?m=admin&f=index", 302, "") is False
 
 
 # ── 停滞收敛 ────────────────────────────────────────────────────────────────
@@ -443,3 +453,72 @@ def test_verify_auth_session_rejects_public_page():
     inst = _executor_with_tool(_async(_tool))
     assert asyncio.run(inst._verify_auth_session("cred", "http://h/login.php")) is False
     assert inst._auth_landing == ""
+
+
+# ── 认证态补测绘：验证会话变化必须重新测绘 ──────────────────────────────
+
+def test_forced_surface_rearms_when_verified_session_changes():
+    """续跑先记 user_cookie（错会话）补测绘，真实验证会话 auth 出现后必须重补。"""
+    from types import SimpleNamespace
+    from deepagent.nodes.executor import _forced_surface_target
+
+    p = SimpleNamespace(auth_session="user_cookie", forced_surface=True,
+                        forced_surface_session="user_cookie")
+    assert _forced_surface_target(p, "auth") == "auth"
+    assert _forced_surface_target(p, "user_cookie") == ""
+
+    fresh = SimpleNamespace(auth_session="", forced_surface=False,
+                            forced_surface_session="")
+    assert _forced_surface_target(fresh, "") == ""
+    assert _forced_surface_target(fresh, "cred") == "cred"
+    assert _forced_surface_target(
+        SimpleNamespace(auth_session="user_cookie", forced_surface=False,
+                        forced_surface_session=""), "") == "user_cookie"
+
+
+def test_forced_surface_url_prefers_protected_surface_route():
+    """无登陆落地页时，抓 surface 里被 3xx/401/403 拦下的入口而不是站点根。"""
+    from deepagent.nodes.executor import _forced_surface_url
+    surface = {"routes": [
+        {"url": "http://h/", "status": 200},
+        {"url": "http://h/flag", "status": 403},
+        {"url": "http://h/admin.php", "status": 301},
+    ]}
+    assert _forced_surface_url("http://h", "", surface) == "http://h/admin.php"
+    assert _forced_surface_url("http://h", "http://h/home", surface) == "http://h/home"
+    only_forbidden = {"routes": [{"url": "http://h/flag", "status": 403}]}
+    assert _forced_surface_url("http://h", "", only_forbidden) == "http://h/flag"
+    assert _forced_surface_url("http://h", "", {"routes": []}) == "http://h/"
+    assert _forced_surface_url("", "", surface) == ""
+
+
+def test_forced_surface_url_skips_soft404_and_uses_real_action_route():
+    """续跑后 status 丢失且 /flag 是软404 → 不能抓 /flag，抓真实动作页。"""
+    from deepagent.nodes.executor import _forced_surface_url, _landing_candidates
+    surface = {"routes": [
+        {"url": "/flag", "status": 403, "existence": "soft"},
+        {"url": "/admin.php?m=admin&f=index", "existence": "real"},
+        {"url": "/admin.php?m=user&f=login", "existence": "real"},
+        {"url": "/public", "existence": "real"},
+    ]}
+    assert _forced_surface_url("http://h", "", surface) == "http://h/admin.php?m=admin&f=index"
+    cands = _landing_candidates("http://h/login", "", surface)
+    assert "http://h/flag" not in cands
+    assert cands[0] == "http://h/login"
+
+
+def test_merge_results_into_surface_extracts_admin_actions_immediately():
+    """登录后自动抓取的后台首页链接必须立刻进 planner.surface（不等下一轮）。"""
+    from deepagent.nodes.executor import _merge_results_into_surface
+    html = ('<html><a href="/admin.php?m=admin&f=index">后台</a>'
+            '<a href="/admin.php?m=ui&f=downloadtheme">下载主题</a></html>')
+    planner = SimpleNamespace(surface={"target": "http://h/"})
+    results = [{"task": {"tool": "http_request",
+                         "arguments": {"url": "http://h/admin.php?m=admin&f=index"}},
+                "output": {"status": 200, "text": html}}]
+    assert _merge_results_into_surface(planner, results) == 1
+    urls = [str(r.get("url") or "") for r in (planner.surface.get("routes") or [])]
+    assert any("downloadtheme" in u for u in urls)
+    assert _merge_results_into_surface(
+        planner, [{"task": {"tool": "knowledge_search"}, "output": {}}]) == 0
+    assert _merge_results_into_surface(planner, None) == 0

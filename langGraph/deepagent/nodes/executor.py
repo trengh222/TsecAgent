@@ -108,6 +108,10 @@ def _landing_candidates(login_url: str, location: str = "", surface: Any = None)
     for route in (surface or {}).get("routes") or []:
         if not isinstance(route, dict):
             continue
+        # 软404（回应相近但内容不存在，如永远 403 的 /flag）不能作为
+        # “登录后才進得去”的入口证据，否则补测绘会抓错页。
+        if str(route.get("existence") or "").strip().lower() == "soft":
+            continue
         try:
             st = int(route.get("status") or 0)
         except Exception:  # noqa: BLE001
@@ -118,6 +122,91 @@ def _landing_candidates(login_url: str, location: str = "", surface: Any = None)
     _add(_safe_urljoin(base + "/", login_url))
     _add(base + "/")
     return out[:6]
+
+
+def _forced_surface_url(base: str, auth_landing: str = "", surface: Any = None) -> str:
+    """认证补测绘抓哪一页：已验证的落地页 > surface 里需登录的入口 > 站点根。
+
+    失败 run 的证据：登录真实建会话时 ``_auth_landing`` 可能为空（会话来自
+    页面验证而非 login Location），只抓站点根 `/` 只能看到公共链接，后台动作
+    （如 ``downloadtheme``、``editTemplate``）永远进不了 surface。此时优先
+    选 surface 里 3xx（受保护入口通常先被重定向）再选 401/403 的入口，最后
+    才用 ``_landing_candidates``/站点根；全部来自目标自己的证据，不写死产品
+    路径。
+    2026-12-15 实测：同时存在 ``/flag`` 403 与 ``/admin.php`` 301 时按原顺序
+    误选了 ``/flag``，补测绘拿不到后台链接，故 3xx 必须排在 401/403 前。
+    """
+    landing = str(auth_landing or "").strip()
+    if landing:
+        return landing
+    raw = str(base or "").strip().rstrip("/")
+    if not raw:
+        return ""
+    origin = _origin_of(raw) or raw
+
+    def _first_route(statuses) -> str:
+        for route in (surface or {}).get("routes") or []:
+            if not isinstance(route, dict):
+                continue
+            if str(route.get("existence") or "").strip().lower() == "soft":
+                continue
+            try:
+                st = int(route.get("status") or 0)
+            except Exception:  # noqa: BLE001
+                st = 0
+            if st not in statuses:
+                continue
+            u = _safe_urljoin(origin + "/", str(route.get("url") or ""))
+            if u:
+                return u
+        return ""
+
+    for _group in ((301, 302, 303), (401, 403)):
+        hit = _first_route(_group)
+        if hit:
+            return hit
+    # 续跑恢复的 surface 往往只剩 existence 而没存 status（status=0），
+    # 此时退到“已证实存在且带查询参数的动作页”（排除登录页），例如
+    # 登录后才会渲染的 /admin.php?m=admin&f=index；仍全部来自目标自身证据。
+    for route in (surface or {}).get("routes") or []:
+        if not isinstance(route, dict):
+            continue
+        if str(route.get("existence") or "").strip().lower() != "real":
+            continue
+        rel = str(route.get("url") or "").strip()
+        if "?" not in rel or "login" in rel.lower():
+            continue
+        u = _safe_urljoin(origin + "/", rel)
+        if u:
+            return u
+    cands = _landing_candidates(raw + "/", "", surface)
+    return cands[0] if cands else raw + "/"
+
+
+def _merge_results_into_surface(planner: Any, results: Any) -> int:
+    """把本轮 http_surface/http_request 结果立即并入 planner.surface。
+
+    chanzhi 偶发失败：登录后自动抓取的后台动作页只进了 results，要等下一轮
+    planner 才合并；本轮 rounds_exhausted/pause 后动作链接随 session_state 丢失。
+    返回合并进 surface 的结果条数。
+    """
+    if planner is None or not isinstance(results, list):
+        return 0
+    from ..graph_support import _surface_from_result
+    surf = dict(getattr(planner, "surface", None) or {})
+    target = str(surf.get("target") or "")
+    merged = 0
+    for r in results:
+        try:
+            one = _surface_from_result(r, target)
+        except Exception:  # noqa: BLE001
+            one = None
+        if one:
+            surf = surface_facts.merge(surf, one)
+            merged += 1
+    if merged:
+        planner.surface = surf
+    return merged
 
 
 def _origin_of(text: str) -> str:
@@ -232,6 +321,29 @@ def _login_stub_body(body: str) -> bool:
         return True
     # 极小的 200 页 + 脚本跳转，也按"被拦"处理
     return len(text) < 600 and "<script" in low and "location" in low
+
+
+def _admin_page_ok(url: str, status: Any, body: Any) -> bool:
+    """200 的 admin 路径不一定是后台页：登录页 /admin.php?m=user&f=login 也是 200。
+
+    2026-12-15 复现：user_cookie 会话访问登录页得到 200，旧判定只看
+    status+admin 路径，把未登录会话记成 auth_session_learned（how=admin），
+    覆盖了已由 cred_spray 验证的 auth 会话，后续 confirm_file_read 全被
+    session_missing 拦掉 → 4 轮 no_finding。
+    """
+    u = str(url or "")
+    b = str(body or "")
+    try:
+        st = int(status or 0)
+    except Exception:  # noqa: BLE001
+        st = 0
+    if st != 200 or not _ADMIN_PATH_RE.search(u):
+        return False
+    if _LOGIN_VIEW_RE.search(u) or _PW_INPUT_RE.search(b):
+        return False
+    if _login_stub_body(b):
+        return False
+    return True
 
 
 def _skill_ctx(state: Any) -> Dict[str, Any]:
@@ -678,6 +790,24 @@ def _stored_sink_write_guard(task: Dict[str, Any], planner: Any, session_id: str
     return ""
 
 
+def _forced_surface_target(planner, learned_session: str = "") -> str:
+    """需要补测绘的认证 session；已用同一 session 补过测绘则返回空串。
+
+    2026-12-15 实测：续跑时 goal 里的 Cookie 让 ``planner.auth_session`` 先被记成
+    ``user_cookie``（未真正带 Cookie 的会话），强制补测绘用错会话只抓到登录页；
+    随后真实验证会话 ``auth`` 出现时 ``forced_surface`` 已是 True，后台入口再也没进
+    surface，param_hunt 全程无候选。这里按“已补测绘的 session”判断：验证会话变了
+    就重跑一次补测绘。已验证会话（``learned_session``）优先于 planner 记录。
+    """
+    sess = str(learned_session or getattr(planner, "auth_session", "") or "")
+    if not sess:
+        return ""
+    prev = str(getattr(planner, "forced_surface_session", "") or "")
+    if getattr(planner, "forced_surface", False) and prev == sess:
+        return ""
+    return sess
+
+
 class ExecutorMixin:
     """执行节点：拓扑排序与多 lane 并行执行。"""
 
@@ -745,16 +875,17 @@ class ExecutorMixin:
 
         # ── 认证态补测绘（P0-2b）：登录成功后强制用同一 session 测绘后台首页 ──
         # 否则后台页里的 ?m=&f= 动作路由进不了 surface，param_hunt 永远没有输入。
-        _auth_sess = (getattr(state.planner, "auth_session", "") or getattr(self, "_auth_session", "") or "")
-        if _auth_sess and not getattr(state.planner, "forced_surface", False):
+        _auth_sess = _forced_surface_target(state.planner, getattr(self, "_auth_session", "") or "")
+        if _auth_sess:
             try:
                 _base = _goal_target_url(state.current_goal).rstrip("/")
-                # 抓哪一页：优先用"登录后被服务器送去的那一页"（_auth_landing），
-                # 没有就抓站点根——后台入口本来就会从根/落地页的链接里长出来。
+                # 抓哪一页：已验证的落地页 > surface 里被拦下的受保护入口 > 站点根。
                 # 旧实现写死 /admin.php?m=admin&f=index，只对蝉知有效（已撤）。
-                _land_url = str(getattr(self, "_auth_landing", "") or "")
-                if not _land_url and _base:
-                    _land_url = _base + "/"
+                _land_url = _forced_surface_url(
+                    _base,
+                    str(getattr(self, "_auth_landing", "") or ""),
+                    getattr(state.planner, "surface", None) or {},
+                )
                 if _land_url:
                     state.current_tasks = [
                         {
@@ -767,6 +898,7 @@ class ExecutorMixin:
                     ] + list(state.current_tasks)
                     self._forced_surface_done = True
                     state.planner.forced_surface = True
+                    state.planner.forced_surface_session = _auth_sess
                     logger.info("auth_surface_forced", session=_auth_sess, url=_land_url)
             except Exception as _e_fs:  # noqa: BLE001
                 logger.warning("auth_surface_force_failed", error=str(_e_fs)[:120])
@@ -1693,11 +1825,7 @@ class ExecutorMixin:
                     location=_loc, body=_body,
                     cookie_set="set-cookie" in str(_out).lower(),
                 )
-                _admin_ok = (
-                    _status == 200
-                    and bool(_ADMIN_PATH_RE.search(_url))
-                    and not _login_stub_body(_body)
-                )
+                _admin_ok = _admin_page_ok(_url, _status, _body)
                 if _verdict == "failure":
                     logger.info("auth_session_login_unconfirmed", session=_sess[:40],
                                 url=_url[:100], status=_status, location=_loc[:100])
@@ -1764,6 +1892,19 @@ class ExecutorMixin:
                              int(getattr(state, "execution_round", 0) or 0))
         except Exception as _e_jwt:  # noqa: BLE001
             logger.warning("jwt_token_ingest_failed", error=str(_e_jwt)[:120])
+        # 本轮新拿到的页面（登录后自动抓取的后台动作页等）立即并入 planner.surface，
+        # 否则要等下一轮 planner 才合并，rounds_exhausted/pause 时这些动作会随
+        # session_state 丢失（chanzhi 偶发失败：后台链接只抓不落库）。
+        try:
+            _pl = getattr(state, "planner", None)
+            _merged = _merge_results_into_surface(_pl, results)
+            if _merged:
+                _st = surface_facts.stats(getattr(_pl, "surface", None) or {}) or {}
+                logger.info("executor_surface_merged", results=_merged,
+                            routes=int(_st.get("routes") or 0),
+                            forms=int(_st.get("forms") or 0))
+        except Exception as _e_sm:  # noqa: BLE001
+            logger.warning("executor_surface_merge_failed", error=str(_e_sm)[:120])
 
         return state
 

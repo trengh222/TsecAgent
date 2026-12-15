@@ -132,6 +132,9 @@ class PlannerContext(BaseModel):
     goal_artifact: Dict[str, Any] = Field(default_factory=dict)
     auth_session: str = ""
     forced_surface: bool = False
+    # 已用哪个 session 补测绘过；换成新验证会话（如恢复的 user_cookie → 登录后的 auth）时
+    # 必须重新补测绘，否则后台动作路由进不了 surface，param_hunt 永远没有输入。
+    forced_surface_session: str = ""
     source_audit: Dict[str, Any] = Field(default_factory=dict)  # 源码审计摘要（版本/未鉴权 action/sink）
     # ── POP gadget 升级（反序列化 confirmed 后）────────────────────
     # 由 gadget_scan 工具写入：{ok, root, candidates:[{id,class,entry,sink,payload,...}]}
@@ -284,6 +287,9 @@ class PlannerContext(BaseModel):
     # 利用链进度：跨轮要素沉淀（源码片段/关键接口/序列化点/绕过的正则等），
     # 注入 Planner 提示词让多步利用的下一跳基于已有要素，而非从头重新探测
     chain_notes: List[str] = Field(default_factory=list)
+    # 确定性 confirm 的负证据账本："url|param|value" → verdict（refuted/inconclusive）
+    # chain.note_trial 写、_is_refuted 读；缺字段会让已证伪任务每轮重复排。
+    chain_trials: Dict[str, str] = Field(default_factory=dict)
     # 覆盖账本："path?param" → 已尝试次数；untried_params 由执行历史统计
     used_route_params: Dict[str, int] = Field(default_factory=dict)
     shape_stats: Dict[str, Dict[str, int]] = Field(default_factory=dict)

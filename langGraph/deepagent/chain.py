@@ -401,6 +401,18 @@ _FILE_PARAMS = ("file", "path", "theme", "template", "name", "src", "url", "page
                 "filename", "target", "download", "attachment", "dir")
 
 
+def _read_hint(text):
+    """读取类关键词命中。短词 log 用词边界，避免 login 被当成日志读取。"""
+    low = str(text or "").lower()
+    for k in _READ_STEP_HINTS:
+        if k == "log":
+            if re.search(r"(?<![a-z0-9])log(?![a-z0-9])", low):
+                return True
+        elif k in low:
+            return True
+    return False
+
+
 # 按 URL/参数词的语义给动作分类：read/upload/exec/write，认不出返回空。
 # 只依赖通用 Web 词汇（download/read/upload/exec...），不含产品名。
 def classify_action(url, params=(), method="GET"):
@@ -409,7 +421,7 @@ def classify_action(url, params=(), method="GET"):
         return "exec"
     if any(k in blob for k in _UPLOAD_STEP_HINTS):
         return "upload"
-    if any(k in blob for k in _READ_STEP_HINTS):
+    if _read_hint(blob):
         return "read"
     if str(method or "").upper() in ("POST", "PUT", "PATCH"):
         return "write"
@@ -453,7 +465,10 @@ def surface_actions(planner):
         if not isinstance(f, dict):
             continue
         url = str(f.get("action") or f.get("url") or "")
-        params = [str(x.get("name") or "") for x in (f.get("fields") or []) if isinstance(x, dict)]
+        raw_fields = f.get("fields") or f.get("params") or []
+        params = [str(x.get("name") if isinstance(x, dict) else x or "")
+                  for x in raw_fields if (isinstance(x, dict) and x.get("name")) or isinstance(x, str)]
+        params = [p for p in params if p]
         kind = classify_action(url, params, str(f.get("method") or "POST"))
         if kind in ("read", "upload", "write", "exec"):
             out.append({"kind": kind, "url": url, "params": params, "source": "form"})
@@ -511,7 +526,10 @@ def _file_candidates(planner, goal="", limit=2, chain_text=""):
 
     def _score_url(u):
         low = u.lower()
-        return sum(1 for k in _READ_STEP_HINTS if k in low)
+        sc = sum(1 for k in _READ_STEP_HINTS if k != "log" and k in low)
+        if re.search(r"(?<![a-z0-9])log(?![a-z0-9])", low):
+            sc += 1
+        return sc
 
     for u in _urls_in_text(chain_text):
         full = u if u.lower().startswith("http") else (origin + u if origin and u.startswith("/") else u)
@@ -839,7 +857,7 @@ def _chain_tasks(planner, product="", goal=""):
         sc = 0
         if "file_read" in kinds:
             sc += 6
-        if any(k in blob for k in _READ_STEP_HINTS):
+        if _read_hint(blob):
             sc += 3
         if "upload" in kinds:
             sc += 2
@@ -856,13 +874,13 @@ def _chain_tasks(planner, product="", goal=""):
     kinds = {str(x.get("kind") or "") for x in (chain.get("steps") or []) if isinstance(x, dict)}
 
     tasks = []
-    wants_file = ("file_read" in kinds) or any(k in text for k in _READ_STEP_HINTS)
+    wants_file = ("file_read" in kinds) or _read_hint(text)
     if wants_file:
         origin = _origin_from_goal(_goal)
         # 链描述里的入口优先（已知链的 entry 才是真正可打的下载口，surface 路由常是编辑页）。
         entry_cands = []
         for u in _urls_in_text(text):
-            if any(k in u.lower() for k in _READ_STEP_HINTS):
+            if _read_hint(u):
                 full = u if u.lower().startswith("http") else (origin + u if origin and u.startswith("/") else u)
                 if full and full not in entry_cands:
                     entry_cands.append(full)
@@ -916,12 +934,13 @@ def _chain_tasks(planner, product="", goal=""):
             url = str(ups[0]["url"])
             if not url.lower().startswith("http") and origin and url.startswith("/"):
                 url = origin + url
-            tasks.append({
-                "tool": "confirm_upload",
-                "arguments": {"url": url, "session": session},
-                "description": "链自动推进：确认上传/写入点是否接受文件（弱证据，仅作 PoC 起点）",
-                "source": "chain_auto_advance",
-            })
+            if not _trial_verdict(planner, url, "", ""):
+                tasks.append({
+                    "tool": "confirm_upload",
+                    "arguments": {"url": url, "session": session},
+                    "description": "链自动推进：确认上传/写入点是否接受文件（弱证据，仅作 PoC 起点）",
+                    "source": "chain_auto_advance",
+                })
     return tasks[:2]
 
 
@@ -975,12 +994,15 @@ def note_trial(planner: Any, url: str = "", param: str = "", value: str = "",
             trials.pop(k, None)
 
 
-def _is_refuted(planner: Any, url: str, param: str, value: str) -> bool:
+def _trial_verdict(planner: Any, url: str, param: str, value: str) -> str:
     trials = getattr(planner, "chain_trials", None) or {}
     if not isinstance(trials, dict):
-        return False
-    v = str(trials.get(f"{url}|{param}|{value}") or "")
-    return v in ("refuted", "inconclusive")
+        return ""
+    return str(trials.get(f"{url}|{param}|{value}") or "")
+
+
+def _is_refuted(planner: Any, url: str, param: str, value: str) -> bool:
+    return _trial_verdict(planner, url, param, value) in ("refuted", "inconclusive")
 
 
 # ── 凭据/会话到手后的链推进（服务端确定性）────────────────────────────────

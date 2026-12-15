@@ -249,3 +249,9 @@ spec 照旧 start/finish；动态代理结果同样回写 `agent_sessions`。
 - JWT 弱校验链本地靶场端到端 PASS（`scripts/verify_jwt_chain.py`，`_labs/jwt_28980`）；顺带修复 HttpClient params 双编码 bug（`_normalize_param`）。
 - 待办：评测编排模式对照、chanzhi 偶发失败（失败轮未调用 login_session/enumerate_actions/execute_python，确认文件读取无会话被拒）、可选 git 提交。
 - 评测 repeat：`repeat-chanzhi-1215` 2/3 PASS（1 次 FAIL / 2 次 PASS，成本 0.48–0.70 CNY）；全量测试 **1275 passed in 35.98s**（一次偶发 73% 挂起重跑通过）。
+
+**第三轮收尾：chanzhi 偶发失败修复（2026-12-15 18:50）**：
+- `context.py` 新增 `chain_trials`（inconclusive 不再每轮重复）与 `forced_surface_session`；`chain.py` 新增 `_read_hint`（`login` 不再因含 `log` 被当 read 动作）。
+- `executor._admin_page_ok` 拒绝登录页/密码框 200；新增 `_forced_surface_target`，真实会话变化后重新认证补测绘；`_landing_candidates`/`_forced_surface_url` 跳过 soft404 并优先真实动作页。
+- executor 返回前用 `_merge_results_into_surface` 即时把本轮 admin 动作页并入 `planner.surface`，避免 pause/rounds_exhausted 后动作链接丢失。
+- 新增 8 个回归测试；全量 **1286 passed in 38.18s**。chanzhi 评测 `surfacemerge-1215` 2/2 PASS、`surfacemerge3-1215` 3/3 PASS（均 goal_achieved 且拿到 artifact，2–3 轮），修复偶发失败。

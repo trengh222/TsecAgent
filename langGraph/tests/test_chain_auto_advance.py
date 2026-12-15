@@ -89,3 +89,101 @@ def test_surface_actions_generic():
     assert ("read", "/m/download?f=a") in kinds
     assert ("upload", "/m/save") in kinds
     assert ("upload", "/m/upload") in kinds
+
+
+def test_surface_actions_reads_normalized_form_params():
+    """surface_facts 归一化后的表单存 params（不是 fields），也要能取到字段名。"""
+    p = SimpleNamespace(surface={"routes": [], "forms": [
+        {"action": "/m/upload", "method": "POST", "params": ["file", "note"]},
+    ]})
+    acts = chain.surface_actions(p)
+    assert acts and acts[0]["kind"] == "upload"
+    assert acts[0]["params"] == ["file", "note"]
+
+
+def test_chain_upload_not_repeated_after_trial():
+    """已尝试过的弱确认上传点不再每轮重复（chain_trials 记 confirmed 也要跳过）。"""
+    p = SimpleNamespace(
+        auth_session="auth",
+        chains=[{
+            "id": "c", "name": "后台模板写入", "blocked_at": "模板编辑写入", "next": "继续",
+            "steps": [{"node": "模板编辑写入", "kind": "upload", "state": "missing"}],
+        }],
+        surface={
+            "routes": [],
+            "forms": [{"action": "/admin.php?m=ui&f=editTemplate", "method": "POST",
+                       "params": ["f", "m"]}],
+        },
+    )
+    tasks = chain.next_tasks(p, goal="http://t:28935/ 拿 flag")
+    assert "confirm_upload" in [t["tool"] for t in tasks]
+    args = [t for t in tasks if t["tool"] == "confirm_upload"][0]["arguments"]
+    chain.note_trial(p, url=args["url"], param="", value="", verdict="confirmed")
+    tasks2 = chain.next_tasks(p, goal="http://t:28935/ 拿 flag")
+    assert "confirm_upload" not in [t["tool"] for t in tasks2]
+
+
+def test_login_page_is_not_read_action():
+    """login 里的 log 不能命中读取关键词（否则每轮拿登录表单做 confirm_file_read）。"""
+    assert chain.classify_action("http://x/admin.php?m=user&f=login", ["f", "m"], "POST") != "read"
+    p = SimpleNamespace(surface={
+        "routes": [{"url": "/admin.php?m=user&f=login", "method": "GET"}],
+        "forms": [{"action": "/admin.php?m=user&f=login", "method": "POST",
+                   "fields": [{"name": "f"}, {"name": "m"}]}],
+    })
+    kinds = {a["kind"] for a in chain.surface_actions(p)}
+    assert "read" not in kinds
+
+
+def test_chain_auto_advance_skips_login_form():
+    p = SimpleNamespace(
+        auth_session="auth",
+        chains=[{
+            "id": "c", "name": "后台文件读取", "blocked_at": "文件读取", "next": "继续",
+            "steps": [{"node": "文件读取", "kind": "file_read", "state": "missing"}],
+        }],
+        surface={
+            "routes": [{"url": "/admin.php?m=user&f=login", "method": "GET"}],
+            "forms": [{"action": "/admin.php?m=user&f=login", "method": "POST",
+                       "fields": [{"name": "f"}, {"name": "m"}]}],
+        },
+    )
+    assert chain.next_tasks(p, goal="http://t:28935/ 拿到后台 flag") == []
+
+
+def test_file_chain_without_read_action_enumerates_instead_of_login_read():
+    """有会话、链要文件读取但只看到登录表单时，应转去 enumerate_actions 找后台动作。"""
+    p = SimpleNamespace(
+        auth_session="auth",
+        chains=[{
+            "id": "c", "name": "后台文件下载/模板编辑 → 读 /flag",
+            "blocked_at": "后台文件读取", "next": "用后台会话找读取点",
+            "steps": [{"node": "文件读取/模板编辑", "kind": "file_read", "state": "missing"}],
+        }],
+        surface={
+            "routes": [{"url": "/admin.php?m=user&f=login", "method": "GET"}],
+            "forms": [{"action": "/admin.php?m=user&f=login", "method": "POST",
+                       "fields": [{"name": "f"}, {"name": "m"}]}],
+        },
+    )
+    tasks = chain.next_tasks(p, goal="http://t:28935/ 拿到后台 flag")
+    tools = [t["tool"] for t in tasks]
+    assert "enumerate_actions" in tools
+    assert all(t["tool"] != "confirm_file_read" for t in tasks)
+
+
+def test_chain_trials_persist_and_refuted_skipped():
+    """PlannerContext 必须声明 chain_trials，负证据才能跨轮生效。"""
+    p = PlannerContext()
+    chain.note_trial(p, url="http://t/x?file=a", param="file", value="/flag",
+                     verdict="inconclusive")
+    assert p.chain_trials
+    assert chain._is_refuted(p, "http://t/x?file=a", "file", "/flag")
+
+    p2 = _planner()
+    first = chain.next_tasks(p2, goal="http://t:24868/ 读取 /flag")
+    assert first and first[0]["tool"] == "confirm_file_read"
+    args = first[0]["arguments"]
+    chain.note_trial(p2, url=args["url"], param=args["param"], value=args["value"],
+                     verdict="inconclusive")
+    assert chain.next_tasks(p2, goal="http://t:24868/ 读取 /flag") == []
