@@ -255,3 +255,4 @@ spec 照旧 start/finish；动态代理结果同样回写 `agent_sessions`。
 - `executor._admin_page_ok` 拒绝登录页/密码框 200；新增 `_forced_surface_target`，真实会话变化后重新认证补测绘；`_landing_candidates`/`_forced_surface_url` 跳过 soft404 并优先真实动作页。
 - executor 返回前用 `_merge_results_into_surface` 即时把本轮 admin 动作页并入 `planner.surface`，避免 pause/rounds_exhausted 后动作链接丢失。
 - 新增 8 个回归测试；全量 **1286 passed in 38.18s**。chanzhi 评测 `surfacemerge-1215` 2/2 PASS、`surfacemerge3-1215` 3/3 PASS（均 goal_achieved 且拿到 artifact，2–3 轮），修复偶发失败。
+- 编排模式对照（单次 `orch-1215`）：0/1 FAIL（417.1s/6 轮，root 主动派 path-traversal/file-inclusion/business-logic/crlf-injection/auth 等动态代理，但未触发 cred_spray/login_session，surface 6→9、param_hunt candidates=0、0 confirmed）；对照默认模式 5/5 PASS，后续优化编排模式的认证链路与预算分配。
