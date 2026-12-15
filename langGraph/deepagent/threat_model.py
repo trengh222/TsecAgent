@@ -66,13 +66,18 @@ def _abs(url: str, base: str = "") -> str:
     return b + u
 
 
-def gate_stop_reason(model, failures: int = 0) -> str:
+def gate_stop_reason(model, failures: int = 0, material=None) -> str:
     """威胁模型硬门禁：连续两轮拿不到有效模型 → 拒绝开测。
 
     规范要求"没有威胁模型就没有测试范围，不能声称覆盖"。这里只做最小判定：
     模型为空/无入口点且失败计数 ≥2 → ``no_threat_model``；有模型则放行。
+
+    ``material``：目标已有可测材料（测试计划/已知链/技术栈/端点事实）。
+    API-only 靶场经常"零 route/form"，但仍可测——此时只记录软提示，不掐断本轮测试。
     """
     if isinstance(model, dict) and model.get("entry_points"):
+        return ""
+    if material:
         return ""
     return "no_threat_model" if int(failures or 0) >= 2 else ""
 

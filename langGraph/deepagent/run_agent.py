@@ -392,9 +392,24 @@ def _http_surface_tool(client):
     return _call
 
 
+def _param_discover_tool(client):
+    """参数发现：对已知端点探测隐藏参数（GET/POST），并从页面/JS 收集候选名。"""
+    async def _call(url: str, method: str = "GET", session: str = None,
+                    extra_names: list = None, max_candidates: int = 48) -> dict:
+        from deepagent import param_discover
+        import asyncio
+        from functools import partial
+        return await asyncio.get_running_loop().run_in_executor(
+            None, partial(param_discover.discover, client, url,
+                          method=str(method or "GET"), session=str(session or ""),
+                          extra_names=list(extra_names or []),
+                          max_candidates=int(max_candidates or 48)))
+    return _call
+
+
 def _probe_param_tool(client):
     """参数编码变体矩阵：明文/urlencode/base64/hex/序列化逐个试。"""
-    async def _call(url: str, param: str, value: str, method: str = "GET",
+    async def _call(url: str, param: str, value: str = "", method: str = "GET",
                     session: str = None, extra: dict = None,
                     baseline_len: int = 0, max_variants: int = 8,
                     raw: str = "", baseline_raw: str = "") -> dict:
@@ -406,7 +421,7 @@ def _probe_param_tool(client):
                          baseline_raw=str(baseline_raw or ""),
                          max_variants=int(max_variants or 8))
         else:
-            fn = partial(param_probe.probe, client, url, param, value,
+            fn = partial(param_probe.probe, client, url, param, value or "",
                          method=method, session=session or "", extra=extra,
                          baseline_len=int(baseline_len or 0),
                          max_variants=int(max_variants or 8))
@@ -505,6 +520,128 @@ def _login_session_tool(client):
     return _call
 
 
+def _inject_tool(client, kind: str):
+    """注入类确证工具工厂：cmdi / ssti / xss / redirect（显式签名，MetaExecutor 会按签名过滤）。"""
+    from deepagent import confirm as _confirm
+
+    async def _call(url: str = "", param: str = "", value: str = "1",
+                    method: str = "GET", session: str = "") -> dict:
+        import asyncio
+        from functools import partial
+        fn_map = {
+            "cmdi": _confirm.confirm_cmdi,
+            "ssti": _confirm.confirm_ssti,
+            "xss": _confirm.confirm_xss,
+            "redirect": _confirm.confirm_redirect,
+        }
+        fn = partial(fn_map[kind], client, str(url or ""), str(param or ""),
+                     method=str(method or "GET"), session=str(session or ""))
+        out = await asyncio.get_running_loop().run_in_executor(None, fn)
+        if isinstance(out, dict):
+            out["render"] = _confirm.render(out)
+        return out
+    return _call
+
+
+def _ssrf_tool(client):
+    """SSRF 确证：参数改成内网/回连地址，响应必须出现回连标记。"""
+    async def _call(url: str = "", param: str = "", probe_url: str = "",
+                    method: str = "GET", session: str = "") -> dict:
+        import asyncio
+        from functools import partial
+        from deepagent import confirm as _confirm
+        probes = [("自定义回连", probe_url.strip())] if probe_url.strip() else None
+        fn = partial(_confirm.confirm_ssrf, client, str(url or ""), str(param or ""),
+                     probes=probes, method=str(method or "GET"), session=str(session or ""))
+        out = await asyncio.get_running_loop().run_in_executor(None, fn)
+        if isinstance(out, dict):
+            out["render"] = _confirm.render(out)
+        return out
+    return _call
+
+
+def _xxe_tool(client):
+    """XXE 确证：外部实体读 /etc/passwd 或 win.ini，回显文件内容才算确认。"""
+    async def _call(url: str = "", param: str = "xml", body: str = "",
+                    method: str = "POST", session: str = "") -> dict:
+        import asyncio
+        from functools import partial
+        from deepagent import confirm as _confirm
+        fn = partial(_confirm.confirm_xxe, client, str(url or ""), param=str(param or "xml"),
+                     body=str(body or ""), method=str(method or "POST"), session=str(session or ""))
+        out = await asyncio.get_running_loop().run_in_executor(None, fn)
+        if isinstance(out, dict):
+            out["render"] = _confirm.render(out)
+        return out
+    return _call
+
+
+def _jwt_tool(client):
+    """JWT 弱校验确证：alg=none 重签后访问受保护页成功才确认。"""
+    async def _call(url: str = "", token: str = "", header: str = "Authorization",
+                    scheme: str = "Bearer ", protected_url: str = "",
+                    session: str = "") -> dict:
+        import asyncio
+        from functools import partial
+        from deepagent import confirm as _confirm
+        fn = partial(_confirm.confirm_jwt, client, str(url or ""), str(token or ""),
+                     header=str(header or "Authorization"),
+                     scheme=str(scheme if scheme is not None else "Bearer "),
+                     protected_url=str(protected_url or ""), session=str(session or ""))
+        out = await asyncio.get_running_loop().run_in_executor(None, fn)
+        if isinstance(out, dict):
+            out["render"] = _confirm.render(out)
+        return out
+    return _call
+
+
+def _gadget_scan_tool():
+    """gadget_scan（run_agent 版）：扫源码里的 POP gadget 候选，只读。"""
+
+    async def _call(root: str = "", limit: int = 8, command: str = "id",
+                    paths: list = None, language: str = "auto") -> dict:
+        import asyncio
+        from functools import partial
+        from deepagent import gadget as _gadget
+        return await asyncio.get_running_loop().run_in_executor(
+            None, partial(_gadget.scan, str(root or ""),
+                          limit=int(limit or 8), command=str(command or "id"),
+                          paths=[str(p) for p in (paths or []) if str(p)],
+                          language=str(language or "auto")))
+
+    return _call
+
+
+def _code_audit_scan_tool():
+    """code_audit_scan（run_agent 版）：审计本地源码里的 PHP/Python 危险 sink，只读。"""
+
+    async def _call(root: str = "", limit: int = 12, paths: list = None,
+                    languages: list = None) -> dict:
+        import asyncio
+        from functools import partial
+        from deepagent import audit as _audit
+        return await asyncio.get_running_loop().run_in_executor(
+            None, partial(_audit.scan, str(root or ""), limit=int(limit or 12),
+                          paths=[str(p) for p in (paths or []) if str(p)],
+                          languages=[str(x) for x in (languages or []) if str(x)] or None))
+
+    return _call
+
+
+def _list_subagent_skills_tool():
+    """list_subagent_skills（run_agent 版）：列出可派发的动态子代理技能。"""
+
+    def _call() -> dict:
+        from deepagent.subagents import skill_registry as _skills
+        rows = _skills.load_all()
+        return {"ok": True,
+                "skills": [{"name": s["name"], "description": s["description"],
+                            "tools": s.get("tools") or []} for s in rows],
+                "render": _skills.catalog() or "没有可用技能"}
+
+    return _call
+
+
 def _confirm_tool(client, kind: str):
     """确证工具工厂（run_agent 版）：返回 confirmed/refuted/inconclusive + 证据。
 
@@ -514,13 +651,27 @@ def _confirm_tool(client, kind: str):
 
     async def _call(url: str = "", param: str = "", value: str = "/flag",
                     method: str = "GET", session: str = "", session_auth: str = "auth",
-                    session_anon: str = "", field: str = "file") -> dict:
+                    session_anon: str = "", field: str = "file",
+                    write_url: str = "", write_param: str = "data",
+                    payload: str = "", mode: str = "object",
+                    marker: str = "", username: str = "",
+                    password: str = "", login_url: str = "",
+                    freeze: bool = False) -> dict:
         import asyncio
         from functools import partial
         if kind == "file_read":
             fn = partial(_confirm.confirm_file_read, client, str(url or ""),
                          str(param or ""), str(value or "/flag"),
                          method=str(method or "GET"), session=str(session or ""))
+        elif kind == "deser":
+            fn = partial(_confirm.confirm_deser, client, str(url or ""),
+                         str(param or ""), write_url=str(write_url or ""),
+                         write_param=str(write_param or "data"),
+                         method=str(method or "POST"), session=str(session or ""),
+                         payload=str(payload or ""), mode=str(mode or "object"),
+                         marker=str(marker or ""),
+                         username=str(username or ""), password=str(password or ""),
+                         login_url=str(login_url or ""), freeze=bool(freeze))
         elif kind == "sqli":
             fn = partial(_confirm.confirm_sqli, client, str(url or ""),
                          str(param or ""), method=str(method or "GET"),
@@ -688,11 +839,47 @@ def _filter_profile_tool(client):
     return _call
 
 
-def _known_chain_tool():
-    async def _call(product: str, version: str = "", limit: int = 5) -> dict:
-        from deepagent.knowledge.known_chains import lookup
-        return lookup(product, version=version, limit=limit)
+def _web_search_tool():
+    """网页搜索（公开资料检索）。"""
+    from deepagent import websearch
+    def tool(query: str, max_results: int = 5) -> dict:
+        return websearch.search(query, max_results=max_results)
+    return tool
+
+
+def _think_tool():
+    def _call(thought: str = "", next_step: str = "") -> dict:
+        text = (thought or "").strip()
+        if not text:
+            return {"ok": False, "error": "thought 为空"}
+        return {"ok": True, "thought": text[:1200],
+                "next_step": (next_step or "").strip()[:400],
+                "note": "已记录思考；下一步请直接调用工具验证。"}
     return _call
+
+
+def _spawn_agent_tool():
+    def _spawn(agent: str = "deser", goal: str = "", steps: list = None,
+               success: str = "", parent: str = "", skills: list = None) -> dict:
+        """派发一个子代理独立执行（有自己的轮次和预算）；goal 写清任务与验收标准；steps 可选，给出已拆好的具体工具调用（仅该代理工具集内的会执行）；失败重派时 parent 填旧 spec id；skills 可选（先 list_subagent_skills 看清单，最多 5 个），给了就创建 LLM 驱动的动态代理。"""
+        return {"ok": True, "spawned": True, "agent": (agent or "deser").strip(),
+                "goal": goal or "", "skills": skills or [],
+                "note": "已派发；用 wait_agents 查看进度"}
+    return _spawn
+
+
+def _wait_agents_tool():
+    def _wait(agent: str = "") -> dict:
+        """查看子代理会话状态：status/rounds/steps/findings/最近一步。"""
+        return {"ok": True, "agents": [], "note": "由 executor 拦截读取 agent_sessions"}
+    return _wait
+
+
+def _finish_scan_tool():
+    def _finish(summary: str = "") -> dict:
+        """请求收尾：提交最终报告要点。"""
+        return {"ok": True, "finished": True, "summary": summary or ""}
+    return _finish
 
 
 def _build_tools(executors: dict) -> dict:
@@ -718,6 +905,7 @@ def _build_tools(executors: dict) -> dict:
         "http_history":         _http_history_tool(executors["python"].caido),
         "http_history_detail":  _http_history_detail_tool(executors["python"].caido),
         "http_surface":         _http_surface_tool(executors["python"].http),
+        "param_discover":       _param_discover_tool(executors["python"].http),
         "probe_param":          _probe_param_tool(executors["python"].http),
         "verify_session":       _verify_session_tool(executors["python"].http),
         "login_session":        _login_session_tool(executors["python"].http),
@@ -727,14 +915,29 @@ def _build_tools(executors: dict) -> dict:
         "flow_query":           _flow_query_tool(),
         "response_diff":        _response_diff_tool(executors["python"].http),
         "skill_get":            _skill_get_tool(),
+        "think":                _think_tool(),
+        "gadget_scan":          _gadget_scan_tool(),
+        "code_audit_scan":      _code_audit_scan_tool(),
+        "spawn_agent":          _spawn_agent_tool(),
+        "wait_agents":          _wait_agents_tool(),
+        "finish_scan":          _finish_scan_tool(),
+        "list_subagent_skills": _list_subagent_skills_tool(),
         "confirm_file_read":    _confirm_tool(executors["python"].http, "file_read"),
         "confirm_sqli":         _confirm_tool(executors["python"].http, "sqli"),
         "confirm_idor":         _confirm_tool(executors["python"].http, "idor"),
         "confirm_upload":       _confirm_tool(executors["python"].http, "upload"),
+        "confirm_deser":        _confirm_tool(executors["python"].http, "deser"),
+        "confirm_cmdi":         _inject_tool(executors["python"].http, "cmdi"),
+        "confirm_ssti":         _inject_tool(executors["python"].http, "ssti"),
+        "confirm_xss":          _inject_tool(executors["python"].http, "xss"),
+        "confirm_redirect":     _inject_tool(executors["python"].http, "redirect"),
+        "confirm_ssrf":         _ssrf_tool(executors["python"].http),
+        "confirm_xxe":          _xxe_tool(executors["python"].http),
+        "confirm_jwt":          _jwt_tool(executors["python"].http),
         "framework_probe":      _framework_probe_tool(executors["python"].http),
         "webshell_exec":        _webshell_exec_tool(executors["python"].http),
         "filter_profile":       _filter_profile_tool(executors["python"].http),
-        "known_chain":          _known_chain_tool(),
+        "web_search":           _web_search_tool(),
         # 知识库
         "knowledge_search":     kn.search,
         "knowledge_get_detail": kn.get_detail,

@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from typing import Any, Dict, List
 
-_FLAG_RE = re.compile(r"NSSCTF\{[^{}\s]{4,120}\}|flag\{[^{}\s]{4,120}\}", re.IGNORECASE)
+_FLAG_RE = re.compile(r"[A-Za-z0-9_]{2,16}\{[^{}\s]{4,120}\}|flag\{[^{}\s]{4,120}\}", re.IGNORECASE)
 _SIGNALS = (
     ("目标物", _FLAG_RE),
     ("命令执行", re.compile(r"uid=\d+\(|uid=0|root@|www-data@", re.I)),

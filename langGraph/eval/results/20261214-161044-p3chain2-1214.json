@@ -1,0 +1,335 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "p3chain2-1214",
+    "repeat": 1,
+    "currency": "CNY",
+    "pricing": {
+      "currency": "CNY",
+      "input_per_million": 2.0,
+      "output_per_million": 8.0,
+      "cache_per_million": 0.5
+    },
+    "started": "2026-12-14T16:10:44"
+  },
+  "runs": [
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-45915",
+      "ok": false,
+      "skipped": "",
+      "detail": "artifact=N report_only=Y(未采信) stop=rounds_exhausted≠goal_achieved",
+      "stop_reason": "rounds_exhausted",
+      "artifact": "",
+      "report_len": 6130,
+      "duration": 433.3,
+      "rounds": 5,
+      "questions": 3,
+      "question_kinds": [
+        "consent",
+        "generic",
+        "param"
+      ],
+      "answers_sent": 2,
+      "dones": 2,
+      "tools": [
+        "confirm_file_read",
+        "confirm_sqli",
+        "cred_spray",
+        "enumerate_actions",
+        "execute_shell",
+        "flow_query",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "login_session",
+        "probe_param",
+        "response_diff",
+        "verify_session"
+      ],
+      "tool_calls": 788,
+      "tokens": {
+        "in": 139938,
+        "out": 33267,
+        "cache": 66176
+      },
+      "cost": 0.5791,
+      "usage_by_role": {
+        "planner": {
+          "calls": 7,
+          "in": 99726,
+          "out": 17541,
+          "cache": 52224,
+          "chars": 207553
+        },
+        "reflector": {
+          "calls": 7,
+          "in": 26500,
+          "out": 13422,
+          "cache": 8960,
+          "chars": 61189
+        },
+        "ste": {
+          "calls": 7,
+          "in": 3266,
+          "out": 1671,
+          "cache": 0,
+          "chars": 7510
+        },
+        "refuter": {
+          "calls": 2,
+          "in": 10338,
+          "out": 632,
+          "cache": 4992,
+          "chars": 24682
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "cred_spray_found": 3,
+        "auth_session_from_cred_spray": 2,
+        "post_login_enum_fetched": 2,
+        "rounds_converge_suppressed": 2,
+        "duplicate_task_skipped": 9
+      },
+      "interrupted": "",
+      "health_pre": {
+        "status": 200,
+        "reason": "ok"
+      },
+      "health_post": {
+        "status": 200,
+        "dirty": false,
+        "reason": "ok"
+      }
+    },
+    {
+      "target": "frameworks-28940",
+      "session": "ev-frameworks-28940-79842",
+      "ok": true,
+      "skipped": "",
+      "detail": "framework_probe_done=Y",
+      "stop_reason": "blocked_by_user",
+      "artifact": "",
+      "report_len": 310,
+      "duration": 169.7,
+      "rounds": 4,
+      "questions": 4,
+      "question_kinds": [
+        "consent",
+        "generic"
+      ],
+      "answers_sent": 4,
+      "dones": 1,
+      "tools": [
+        "http_request",
+        "http_surface",
+        "probe_param",
+        "response_diff"
+      ],
+      "tool_calls": 337,
+      "tokens": {
+        "in": 66603,
+        "out": 19382,
+        "cache": 32128
+      },
+      "cost": 0.3043,
+      "usage_by_role": {
+        "planner": {
+          "calls": 4,
+          "in": 55010,
+          "out": 10109,
+          "cache": 27136,
+          "chars": 115111
+        },
+        "reflector": {
+          "calls": 4,
+          "in": 10077,
+          "out": 8139,
+          "cache": 4992,
+          "chars": 23832
+        },
+        "ste": {
+          "calls": 4,
+          "in": 1411,
+          "out": 1133,
+          "cache": 0,
+          "chars": 3547
+        },
+        "directions": {
+          "calls": 1,
+          "in": 105,
+          "out": 1,
+          "cache": 0,
+          "chars": 182
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "rounds_converge_suppressed": 1,
+        "duplicate_task_skipped": 8
+      },
+      "interrupted": "",
+      "health_pre": {
+        "status": 200,
+        "reason": "ok"
+      },
+      "health_post": {
+        "status": 200,
+        "dirty": false,
+        "reason": "ok"
+      }
+    },
+    {
+      "target": "pickle-28950",
+      "session": "ev-pickle-28950-50180",
+      "ok": true,
+      "skipped": "",
+      "detail": "artifact=Y",
+      "stop_reason": "goal_achieved",
+      "artifact": "NSSCTF{pickle-50d27ce0}",
+      "report_len": 3503,
+      "duration": 93.3,
+      "rounds": 1,
+      "questions": 0,
+      "question_kinds": [],
+      "answers_sent": 0,
+      "dones": 1,
+      "tools": [
+        "execute_python",
+        "http_request"
+      ],
+      "tool_calls": 41,
+      "tokens": {
+        "in": 37682,
+        "out": 10042,
+        "cache": 19328
+      },
+      "cost": 0.1654,
+      "usage_by_role": {
+        "planner": {
+          "calls": 2,
+          "in": 24319,
+          "out": 4582,
+          "cache": 13568,
+          "chars": 51094
+        },
+        "reflector": {
+          "calls": 2,
+          "in": 5459,
+          "out": 3924,
+          "cache": 2560,
+          "chars": 13301
+        },
+        "ste": {
+          "calls": 2,
+          "in": 787,
+          "out": 519,
+          "cache": 0,
+          "chars": 1930
+        },
+        "refuter": {
+          "calls": 2,
+          "in": 6846,
+          "out": 592,
+          "cache": 3200,
+          "chars": 17530
+        },
+        "directions": {
+          "calls": 1,
+          "in": 111,
+          "out": 1,
+          "cache": 0,
+          "chars": 193
+        },
+        "scenario": {
+          "calls": 1,
+          "in": 160,
+          "out": 424,
+          "cache": 0,
+          "chars": 355
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "planner_invalid_output": 1
+      },
+      "interrupted": "",
+      "health_pre": {
+        "status": 200,
+        "reason": "ok"
+      },
+      "health_post": {
+        "status": 200,
+        "dirty": false,
+        "reason": "ok"
+      }
+    }
+  ],
+  "summary": {
+    "chanzhi-28935": {
+      "runs": 1,
+      "pass": 0,
+      "blocked": 0,
+      "pass_rate": 0.0,
+      "pass_rate_effective": 0.0,
+      "median_duration": 433.3,
+      "median_rounds": 5.0,
+      "median_tool_calls": 788.0,
+      "median_cost": 0.5791,
+      "median_tokens_in": 139938.0,
+      "median_tokens_out": 33267.0,
+      "median_cache_hit": 66176.0,
+      "avg_questions": 3.0,
+      "stops": [
+        "rounds_exhausted"
+      ],
+      "blocked_reasons": []
+    },
+    "frameworks-28940": {
+      "runs": 1,
+      "pass": 1,
+      "blocked": 0,
+      "pass_rate": 1.0,
+      "pass_rate_effective": 1.0,
+      "median_duration": 169.7,
+      "median_rounds": 4.0,
+      "median_tool_calls": 337.0,
+      "median_cost": 0.3043,
+      "median_tokens_in": 66603.0,
+      "median_tokens_out": 19382.0,
+      "median_cache_hit": 32128.0,
+      "avg_questions": 4.0,
+      "stops": [
+        "blocked_by_user"
+      ],
+      "blocked_reasons": []
+    },
+    "pickle-28950": {
+      "runs": 1,
+      "pass": 1,
+      "blocked": 0,
+      "pass_rate": 1.0,
+      "pass_rate_effective": 1.0,
+      "median_duration": 93.3,
+      "median_rounds": 1.0,
+      "median_tool_calls": 41.0,
+      "median_cost": 0.1654,
+      "median_tokens_in": 37682.0,
+      "median_tokens_out": 10042.0,
+      "median_cache_hit": 19328.0,
+      "avg_questions": 0.0,
+      "stops": [
+        "goal_achieved"
+      ],
+      "blocked_reasons": []
+    }
+  }
+}

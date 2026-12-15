@@ -131,8 +131,9 @@ def test_coerce_max_iterations_clamps_and_defaults():
     assert chat_server._coerce_max_iterations(20) == 20
     assert chat_server._coerce_max_iterations(999) == 50
     assert chat_server._coerce_max_iterations(0) == 1
-    assert chat_server._coerce_max_iterations("abc") == 10
-    assert chat_server._coerce_max_iterations(None) == 10
+    assert chat_server._coerce_max_iterations(3) == 3  # 显式 3 轮仍尊重用户
+    assert chat_server._coerce_max_iterations("abc") == 8
+    assert chat_server._coerce_max_iterations(None) == 8
 
 
 def test_pick_scan_url_prefers_current_goal_over_history():

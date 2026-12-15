@@ -25,6 +25,7 @@ from .. import baseline_probes
 from .. import param_hunt
 from .. import blockers as _blockers
 from .. import consent as _consent
+from ..history_guard import scrub_payloads
 from ..guard import AntiAddictionGuard
 from ..mcp.executors.meta_executor import MetaToolExecutor
 from ..memory import ContextCompressor
@@ -49,6 +50,112 @@ _HINT_TIER_T2 = 2.0   # 次要事实：侦察种子原文/测绘骨架/下一跳
 _HINT_TIER_T3 = 3.0   # 首轮方法论与场景识别（只在早轮出现，可截断）
 _HINT_TIER_T4 = 4.0   # skill 手册块（块级 payload，已带 call/oracle）
 _HINT_TIER_T5 = 5.0   # 知识库/CTF/域手册片段：模型可用 execute_shell 自取
+
+
+def _inject_payloads() -> bool:
+    """是否把知识库/skill/CTF payload 常驻注入提示词。
+
+    默认关闭：payload 应由模型用 knowledge_search / skill_get / web_search 按需取，
+    而不是每轮无条件塞进 system prompt（2026-12-11 评审结论）。
+    """
+    raw = str(os.environ.get("PLANNER_INJECT_PAYLOADS", "") or "").strip().lower()
+    return raw in ("1", "true", "yes", "on")
+
+
+def _retrieval_directive(state: Any) -> str:
+    """按证据键生成"本轮该查什么"的检索指令（T0 小段）。
+
+    只给"查什么、用什么工具查"，不给答案；答案来自工具返回，进 observations。
+    证据键取自 planner.surface（tech/powered_by/routes/forms）与 facts 里的报错。
+    """
+    pl = getattr(state, "planner", None)
+    surf = getattr(pl, "surface", None) or {}
+    if not isinstance(surf, dict):
+        surf = {}
+    tech, err, endpoint = "", "", ""
+    _techs = surf.get("tech") or []
+    if isinstance(_techs, list) and _techs:
+        tech = str(_techs[0])[:40]
+    if not tech:
+        tech = str(surf.get("powered_by") or "")[:40]
+    if not tech:
+        tm = getattr(pl, "threat_model", None) or {}
+        if isinstance(tm, dict):
+            for key in ("tech", "tech_stack", "product", "framework"):
+                v = tm.get(key)
+                if isinstance(v, list) and v:
+                    tech = str(v[0])[:40]
+                    break
+                if isinstance(v, str) and v:
+                    tech = v[:40]
+                    break
+    for f in (getattr(pl, "facts", None) or []):
+        t = str(f)
+        low = t.lower()
+        if any(k in low for k in ("error", "exception", "traceback", "sql syntax", "warning")):
+            err = " ".join(t.split())[:60]
+            break
+    _routes = surf.get("routes") or []
+    if isinstance(_routes, list) and _routes and isinstance(_routes[0], dict):
+        endpoint = str(_routes[0].get("url") or "")[:60]
+    if not endpoint:
+        _forms = surf.get("forms") or []
+        if isinstance(_forms, list) and _forms and isinstance(_forms[0], dict):
+            endpoint = str(_forms[0].get("action") or "")[:60]
+    keys = []
+    if tech:
+        keys.append(f"tech={tech}")
+    if err:
+        keys.append(f"error={err}")
+    if endpoint:
+        keys.append(f"endpoint={endpoint}")
+    if not keys:
+        return ""
+    queries = []
+    if tech:
+        queries.append(f"{tech} 已知漏洞 利用方式 payload")
+    if err:
+        keys_q = " ".join(err.replace("\n", " ").split()[:6])
+        queries.append(f"{keys_q} 报错含义 绕过")
+    if not queries and endpoint:
+        queries.append(f"{endpoint} 参数 注入 测试方法")
+    qtext = "；".join(f"`{q}`" for q in queries[:2])
+    return (f"\n【检索指令】证据键：{'；'.join(keys)}\n"
+            f"先查再动手（用 knowledge_search / skill_get / web_search，不要凭记忆编 payload）：{qtext}\n"
+            f"查到的结论写入 assumptions，再决定本轮任务；查不到就换关键词。\n")
+
+
+def _coverage_gap_text(tree: Any) -> str:
+    """把审计树的未覆盖入口/sink 渲染成一段 T0 提示（确定性）。"""
+    if not isinstance(tree, dict) or not tree:
+        return ""
+    cov = tree.get("coverage") or {}
+    entries = [e for e in (tree.get("entries") or []) if isinstance(e, dict)]
+    sinks = [s for s in (tree.get("sinks") or []) if isinstance(s, dict)]
+    unv = [e for e in entries if cov.get(e.get("id")) in (None, "unverified", "")]
+    ref = [e for e in entries if cov.get(e.get("id")) == "refuted"]
+    untested_sink = [
+        s for s in sinks
+        if cov.get(s.get("id")) in (None, "unverified", "untested", "")
+    ]
+    bits = []
+    if unv:
+        names = "、".join(
+            f'{str(e.get("method") or "GET").upper()} {e.get("path")}' for e in unv[:3]
+        )
+        bits.append(f"未验证入口 {len(unv)} 个（从这些开始：{names}）")
+    if untested_sink:
+        names = "、".join(
+            f'{str(s.get("path") or s.get("file") or "?")}:{s.get("line") or "?"}'
+            for s in untested_sink[:3]
+        )
+        bits.append(f"未验证 sink {len(untested_sink)} 个（{names}）")
+    if ref:
+        bits.append(f"已验证否决入口 {len(ref)} 个（不要重复同一路径/参数）")
+    if not bits:
+        return ""
+    return ("\n【覆盖缺口】" + "；".join(bits)
+            + "。本轮任务必须至少包含一条缺口任务；覆盖状态以工具执行结果为准，不凭记忆。\n")
 
 
 def _planner_hint_budget() -> int:
@@ -139,12 +246,532 @@ def _filter_json_template(template: str, plan_mode: str) -> str:
     )
 
 
+def _pending_confirm_targets(state: Any) -> list:
+    """从历史结果里找"探测出差异但还没有被 confirm 验证"的参数（最多 2 个）。"""
+    out, seen = [], set()
+    _TOOLS = ("probe_param", "http_fuzz", "response_diff", "filter_profile", "param_discover")
+
+    def _add(param: str, url: str, tool: str) -> None:
+        key = str(param or "").lower()
+        if not key or key in seen:
+            return
+        seen.add(key)
+        out.append({"param": str(param), "url": url, "tool": tool})
+
+    for d in (getattr(getattr(state, "planner", None), "param_diffs", None) or []):
+        if isinstance(d, dict) and d.get("param"):
+            _add(str(d.get("param")), str(d.get("url") or ""),
+                 str(d.get("source") or "param_diff"))
+
+    for r in (getattr(state, "history", None) or []):
+        if not isinstance(r, dict):
+            continue
+        tool = str(r.get("tool") or "")
+        if tool not in _TOOLS:
+            continue
+        url = str(r.get("url") or "")
+        if tool == "param_discover" and isinstance(r.get("hits"), list):
+            for h in r.get("hits") or []:
+                if isinstance(h, dict):
+                    _add(str(h.get("name") or ""), url, tool)
+            continue
+        param = str(r.get("param") or "")
+        if not param:
+            continue
+        blob = " ".join(str(r.get(k) or "") for k in
+                        ("verdict", "param_effective", "diff", "status", "evidence", "hits", "found"))
+        if re.search(r"different|hit|差异|命中|param_effective[=:\s]*True", blob, re.I):
+            _add(param, url, tool)
+    return out[:2]
+
+
+_SINK_PRIORITY = ("unserialize", "command_exec", "eval", "include", "file_read", "extract")
+
+
+def _top_sinks(state: Any, limit: int = 2) -> list:
+    import re as _re
+    sa = getattr(getattr(state, "planner", None), "source_audit", None) or {}
+    raw = list(sa.get("sinks") or [])
+    sinks = []
+    for s in raw:
+        if isinstance(s, dict):
+            sinks.append(s)
+            continue
+        # source_audit 的 sinks 是字符串："unserialize: app/controller/Api.php:61 ..."
+        m = _re.match(r"^\s*([a-z_]+)\s*[:：]\s*(.+?):(\d+)", str(s))
+        if m:
+            sinks.append({"type": m.group(1), "file": m.group(2).strip(), "line": int(m.group(3))})
+    order = {k: i for i, k in enumerate(_SINK_PRIORITY)}
+    sinks.sort(key=lambda s: order.get(str(s.get("type") or ""), 99))
+    return [s for s in sinks if s.get("file") and s.get("line")][:limit]
+
+
+def _dynamic_skill_force_hint(state: Any) -> str:
+    """编排模式下，目标/攻击面命中动态技能关键词时，强制本轮包含一个动态 spawn。
+
+    仅给提示还不够（root 会用内置代理+steps 覆盖长尾），这里做确定性匹配：
+    命中且该技能未被动态代理派过 → 在动态 prompt 顶层要求 spawn_agent(skills=[...])。
+    """
+    if str(os.getenv("AGENT_ROOT_ORCHESTRATOR", "0")).strip().lower() not in ("1", "true", "yes", "on"):
+        return ""
+    try:
+        from ..subagents import skill_registry as _skills
+        pl = getattr(state, "planner", None)
+        blobs = [str(getattr(state, "current_goal", "") or "")]
+        for attr in ("surface_inventory", "target_brief", "surface", "param_diffs"):
+            val = getattr(pl, attr, None) if pl is not None else None
+            if val:
+                try:
+                    blobs.append(json.dumps(val, ensure_ascii=False, default=str)[:6000])
+                except Exception:  # noqa: BLE001
+                    blobs.append(str(val)[:4000])
+        text = "\n".join(blobs)[:16000]
+        used = set()
+        for spec in (getattr(pl, "goal_specs", {}) or {}).values():
+            if isinstance(spec, dict) and spec.get("kind") == "dynamic":
+                for name in spec.get("skills") or []:
+                    used.add(str(name).lower())
+        matched = [n for n in _skills.match_skills(text, max_n=3) if n not in used]
+        if not matched:
+            return ""
+        names = ", ".join(matched[:2])
+        example = matched[0]
+        return (
+            "\n━━━ 本轮强制：动态技能代理 ━━━\n"
+            f"目标特征命中动态技能：{names}。本轮 tasks 必须包含一个 spawn_agent 任务："
+            f"{{\"tool\":\"spawn_agent\",\"arguments\":{{\"agent\":\"{example}\","
+            f"\"goal\":\"按技能 {example} 验证当前入口\",\"skills\":[\"{example}\"]}}}}。"
+            "它由技能正文 + 当前状态自主规划工具调用；本轮 spawn_agent 最多 2 个，该任务优先占额度。\n"
+        )
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _render_sink_hint(state: Any) -> str:
+    """源码 sink 提示：告诉 planner 下一步该读哪段、构造什么。"""
+    sa = getattr(getattr(state, "planner", None), "source_audit", None) or {}
+    sinks = _top_sinks(state, 3)
+    if not sinks:
+        return ""
+    path = str(sa.get("target") or "")
+    lines = [f"【源码 sink】{sa.get('version') or ''} {path[-60:]}".strip()]
+    for s in sinks:
+        lines.append(f"  · {s.get('type')} @ {s.get('file')}:{s.get('line')}")
+    lines.append("  下一步：execute_python 用 source_snippet 读上下文确定控制参数，"
+                 "构造 payload 后用 http.post 写入入口，再请求触发点；不要只停在审计结论。")
+    return "\n".join(lines)
+
+
+def _sink_tasks(state: Any, tasks: list) -> list:
+    """当有源码 sink 且从未尝试时，强制排一个"读上下文并构造 payload"任务。"""
+    if not _top_sinks(state):
+        return [t for t in (tasks or []) if isinstance(t, dict)]
+    if int(getattr(state.planner, "sink_attempts", 0) or 0) > 0:
+        return [t for t in (tasks or []) if isinstance(t, dict)]
+    tasks = [t for t in (tasks or []) if isinstance(t, dict)]
+    sa = state.planner.source_audit or {}
+    path = str(sa.get("target") or "")
+    s = _top_sinks(state, 1)[0]
+    file = str(s.get("file") or "")
+    line = int(s.get("line") or 0)
+    code = f"print(source_snippet({path!r}, {file!r}, {line}))"
+    tasks.append({
+        "tool": "execute_python",
+        "desc": (f"源码 sink {s.get('type')} @ {file}:{line}：读该段上下文，确认由哪个请求参数控制，"
+                 f"构造 payload 后 http.post 写入入口并请求触发点；读不出参数就把上下文打印出来供下一轮。"),
+        "arguments": {"code": code},
+        "reason": "source_sink",
+        "thinking": ["审计已发现 sink，必须先读上下文确认真实入口参数，再构造利用载荷"],
+    })
+    try:
+        state.planner.sink_attempts = int(getattr(state.planner, "sink_attempts", 0) or 0) + 1
+    except Exception:  # noqa: BLE001
+        pass
+    logger.info("source_sink_task", round=getattr(state, "execution_round", 0),
+                sink_type=str(s.get("type") or ""), file=file[-60:], line=line)
+    return tasks
+
+
+def _force_confirm_tasks(state: Any, tasks: list) -> list:
+    """强制验证：探测出差异的参数，本轮必须排入 confirm_*（发现者不能只停在疑似）。"""
+    binds = _pending_confirm_targets(state)
+    if not binds:
+        return [t for t in (tasks or []) if isinstance(t, dict)]
+    tasks = [t for t in (tasks or []) if isinstance(t, dict)]
+    have = {str(t.get("arguments", {}).get("param") or "").lower() for t in tasks}
+    _FILE = ("file", "filename", "path", "dir", "folder", "template", "theme", "view")
+    _REDIR = ("url", "uri", "link", "redirect", "next", "back", "target", "host", "return")
+    _CMD = ("cmd", "exec", "command", "code", "shell")
+    added = 0
+    for b in binds:
+        n = b["param"].lower()
+        if n in have:
+            continue
+        if any(k in n for k in _FILE):
+            tool, args = "confirm_file_read", {"url": b["url"], "param": b["param"], "value": "/etc/passwd"}
+        elif any(k in n for k in _REDIR):
+            tool, args = "confirm_redirect", {"url": b["url"], "param": b["param"],
+                                              "value": "https://example.org/forced-check"}
+        elif any(k in n for k in _CMD):
+            tool, args = "confirm_cmdi", {"url": b["url"], "param": b["param"], "value": ";id"}
+        else:
+            tool, args = "confirm_sqli", {"url": b["url"], "param": b["param"], "value": "'" if False else "1' AND '1'='1"}
+        tasks.append({"tool": tool, "desc": f"强制验证 {b['param']}（来源 {b['tool']} 的差异）",
+                      "arguments": args, "reason": "forced_confirm",
+                      "thinking": [f"{b['param']} 已出现差异，必须本轮用 {tool} 收口，不允许留到下一轮"]})
+        added += 1
+        logger.info("forced_confirm_task", round=getattr(state, "execution_round", 0),
+                    from_tool=b["tool"], param=b["param"], tool=tool)
+    if added:
+        logger.info("forced_confirm_tasks", added=added)
+    return tasks
+
+
+def _deser_chain_view(p: Any, tree: Any) -> str:
+    """把存储型链的当前阶段渲染成 planner 可读的一段（T0）。"""
+    try:
+        from .. import tree as _tm4
+        step = _tm4.stored_chain_step(tree)
+        if not step:
+            return ""
+        stage = int(getattr(p, "deser_stage", 0) or 0)
+        w = str(step.get("write_url") or "")
+        t = str(step.get("trigger_url") or "")
+        field = str(step.get("field") or "data")
+        if stage <= 0:
+            return (f"【存储型链】源码发现反序列化 sink（{step.get('sink_file')}:{step.get('func')}）。\n"
+                    f"尚未验证；下一步：读写入函数确认字段名，再向 {w} 写入序列化探针、读 {t} 触发。")
+        if stage == 1:
+            return (f"【存储型链】已排写入 {w}（字段 {field}）+ 触发 {t}，等待结果。\n"
+                    "判据：写入返回 2xx/成功提示；触发端出现报错/长度变化/命令回显即为反序列化可达。")
+        return (f"【存储型链】探针已写入 {w} 并触发 {t}：触发端异常/500 说明反序列化已执行。\n"
+                "⚠ 写入只走 confirm_deser：手工 POST 任意字符串/残缺对象会把触发表写成永久 500，后续基线不可用。\n"
+                "下一步不是重发探针，而是换载荷：用源码审计里的 gadgets 生成 POP 链（如 think\\model\\Pivot + withAttr=system），"
+                "替换字段值后重放写入→触发，判据是触发响应出现命令输出或目标物。\n"
+                "若 gadgets 为空，先用 source_audit 读 vendor 里的 __destruct/__toString 候选。")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _deser_chain_tasks(state: Any, tasks: list, tree: Any) -> list:
+    """存储型 sink：读写入函数源码 → 写入 → 触发（每会话两阶段，确定性）。"""
+    try:
+        p = state.get("planner") if isinstance(state, dict) else getattr(state, "planner", None)
+        if p is None or not isinstance(tree, dict):
+            return tasks
+        # 独立子代理模式下由 DeserAgent 在自己的回合执行（写入边→触发边），
+        # root 队列不再重复注入，避免同一确证跑两遍。
+        try:
+            from ..subagents import dispatch as _sub_disp
+            if _sub_disp.enabled():
+                return tasks
+        except Exception:  # noqa: BLE001
+            pass
+        import re as _re3
+        from .. import tree as _tm3
+        goal = str((state.get("current_goal") if isinstance(state, dict)
+                    else getattr(state, "current_goal", "")) or "")
+        _m = _re3.search(r"https?://[^\s'\"<>)\]]+", goal)
+        origin = ""
+        if _m:
+            from urllib.parse import urlparse as _up3
+            _u = _up3(_m.group(0).rstrip(".,;)"))
+            origin = f"{_u.scheme}://{_u.netloc}"
+        step = _tm3.stored_chain_step(tree, origin)
+        if not step:
+            return tasks
+        stage = int(getattr(p, "deser_stage", 0) or 0)
+        src = str(step.get("source") or "")
+        if stage == 0 and not src:
+            # 拿不到源码包时跳过"读函数源码"，直接按 sink 参数名做写入→触发探针
+            stage = 1
+            p.deser_stage = 1
+        if stage == 0:
+            fname = str(step.get("sink_file") or "").rsplit("/", 1)[-1]
+            func = str(step.get("func") or "")
+            code = ("import zipfile,re\n"
+                    f"z=zipfile.ZipFile({src!r})\n"
+                    f"n=[x for x in z.namelist() if x.endswith({fname!r})]\n"
+                    "src=z.read(n[0]).decode('utf-8','replace') if n else ''\n"
+                    f"m=re.search(r'function\\s+{func}\\s*\\(.*?\\n\\s*\\}}', src, re.S)\n"
+                    "print(m.group(0)[:1200] if m else 'no-function')\n")
+            tasks.insert(0, {"tool": "execute_python",
+                             "desc": f"读 {step.get('sink_file')} 的写入函数 {func}()，确认入库字段名",
+                             "arguments": {"code": code, "timeout": 60},
+                             "thinking": ["存储型 sink 链：先拿到写入函数真实字段名，再构造写入→触发"]})
+            p.deser_stage = 1
+            logger.info("deser_chain_task", stage="read_source", write_url=str(step.get("write_url"))[:100])
+        elif stage == 1:
+            sess = ""
+            _as = getattr(p, "auth_session", None) or {}
+            if isinstance(_as, dict):
+                sess = str(_as.get("session") or "")
+            marker = 'O:8:"stdClass":1:{s:3:"cmd";s:2:"id";}'
+            tasks.append({"tool": "http_request",
+                          "desc": f"按源码字段 {step.get('field')} 写入序列化探针到 {step.get('write_url')}",
+                          "arguments": {"method": step.get("write_method") or "POST",
+                                        "url": step.get("write_url"),
+                                        "data": {str(step.get("field") or "data"): marker},
+                                        "session": sess or "auth"},
+                          "thinking": ["写入成功不等于利用成功，下一步必须读触发端"],
+                          "intent": {"hypothesis": f"字段 {step.get('field')} 直接入库后会被反序列化",
+                                     "expected": "写入返回 2xx 或成功提示（不是 4xx/登录页）"}})
+            tasks.append({"tool": "http_request",
+                          "desc": f"读触发端 {step.get('trigger_url')}，看反序列化是否被触发",
+                          "arguments": {"method": "GET", "url": step.get("trigger_url"),
+                                        "session": sess or "auth"},
+                          "thinking": ["检查响应是否变化/报错/回显，作为触发证据"],
+                          "intent": {"hypothesis": "触发端会 unserialize 存储的序列化值",
+                                     "expected": "响应出现报错/500/长度变化或命令回显；全等则说明未触发"}})
+            p.deser_stage = 2
+            logger.info("deser_chain_task", stage="write_trigger",
+                        write_url=str(step.get("write_url"))[:100],
+                        trigger_url=str(step.get("trigger_url"))[:100],
+                        field=step.get("field"))
+    except Exception as _e:  # noqa: BLE001
+        logger.warning("deser_chain_task_failed", error=str(_e)[:120])
+    return tasks
+
+
+def _force_unauth_tasks(state: Any, tasks: list) -> list:
+    """源码审计出的未鉴权入口：下一轮必须复放（每接口一次，最多 4 个）。"""
+    import re as _re2
+    from urllib.parse import urljoin, urlparse as _up
+    sa = getattr(getattr(state, "planner", None), "source_audit", None) or {}
+    actions = sa.get("unauth_actions") or []
+    origin = ""
+    _m = _re2.search(r"https?://[^\s'\"<>)\]]+", str(getattr(state, "current_goal", "") or ""))
+    if _m:
+        _u = _up(_m.group(0).rstrip(".,;)"))
+        origin = f"{_u.scheme}://{_u.netloc}"
+    # 覆盖树驱动：未覆盖入口/sink 优先插到本轮任务最前
+    try:
+        from .. import tree as _tree_mod
+        _sid_t = str(getattr(state, "session_id", "") or "default")
+        _tree = _tree_mod.load(_sid_t)
+        if not _tree:
+            # executor 侧拿不到 session_id 时会落盘到 default.tree.json，这里兜底读
+            _tree = _tree_mod.load("default")
+        if not _tree and sa:
+            _tree = _tree_mod.build_tree(state, sa)
+            _tree_mod.save(_sid_t, _tree)
+            logger.info("tree_built", entries=len(_tree.get("entries") or []),
+                        sinks=len(_tree.get("sinks") or []),
+                        version=_tree.get("version"))
+        _tt = _tree_mod.next_tasks(_tree, origin) if _tree else []
+        for _t in reversed(_tt):
+            tasks.insert(0, _t)
+        if _tt:
+            logger.info("tree_task", count=len(_tt),
+                        round=getattr(state, "execution_round", 0))
+        tasks = _deser_chain_tasks(state, tasks, _tree)
+    except Exception as _ett:  # noqa: BLE001
+        logger.warning("tree_task_failed", error=str(_ett)[:140])
+    # 能力台账：每轮重算能力/缺口；最高优先级缺口落 1 条确定性任务
+    _cap_hint = ""
+    try:
+        from .. import capability as _cap_mod
+        _caps = _cap_mod.collect(state)
+        try:
+            setattr(state.planner, "capabilities", _caps)
+        except Exception:  # noqa: BLE001
+            pass
+        _gaps = _cap_mod.gaps(state)
+        _cap_hint = _cap_mod.render_hint(_gaps)
+        try:
+            setattr(state.planner, "capability_hint", _cap_hint)
+        except Exception:  # noqa: BLE001
+            pass
+        if _gaps:
+            logger.info("capability_gaps", round=getattr(state, "execution_round", 0),
+                        kinds=[str(g.get("kind")) for g in _gaps])
+        # 会话缺口 → 复用卡点提问链路（每会话一次）
+        if (any(g.get("kind") == "session" for g in _gaps)
+                and getattr(state, "execution_round", 0) >= 2
+                and not getattr(state.planner, "capability_session_asked", False)
+                and hasattr(state.planner, "question_blockers")
+                and not (state.planner.question_blockers or [])):
+            state.planner.question_blockers = [
+                "能力台账：存在登录入口但当前没有有效会话，需要账号/口令或授权方式才能继续"]
+            state.planner.capability_session_asked = True
+            logger.info("capability_session_question")
+        _gt = _cap_mod.gap_tasks(state)
+        for _t in reversed(_gt):
+            tasks.insert(0, _t)
+        if _gt:
+            logger.info("capability_task", kind=_gt[0].get("cap_gap"),
+                        round=getattr(state, "execution_round", 0))
+    except Exception as _ecap:  # noqa: BLE001
+        logger.warning("capability_failed", error=str(_ecap)[:140])
+    try:
+        if (_tree and getattr(state, "execution_round", 0) >= 2
+                and not getattr(state.planner, "tree_blocker_asked", False)
+                and hasattr(state.planner, "question_blockers")):
+            _tb = _tree_mod.blockers(_tree)
+            if _tb and not (state.planner.question_blockers or []):
+                _b = _tb[0]
+                state.planner.question_blockers = [f"树节点 {_b['node']}：{_b['text']}"]
+                state.planner.tree_blocker_asked = True
+                logger.info("tree_blocker_question", node=_b["node"], kind=_b["kind"])
+    except Exception as _etb:  # noqa: BLE001
+        logger.warning("tree_blocker_failed", error=str(_etb)[:120])
+    if not actions:
+        return tasks
+    done = set(getattr(state.planner, "forced_unauth", None) or [])
+    existing = set()
+    for t in tasks:
+        a = (t or {}).get("arguments") or {}
+        existing.add(str(a.get("url") or ""))
+    added = 0
+    for item in actions:
+        if added >= 4:
+            break
+        method, path = "GET", ""
+        if isinstance(item, dict):
+            method = str(item.get("method") or "GET").upper()
+            path = str(item.get("path") or item.get("url") or "")
+        else:
+            _it = str(item)
+            if _it.startswith("{"):  # source_audit 旧格式 dict-repr 兜底
+                _mm2 = _re2.search(r"'method':\s*'([A-Za-z]+)'", _it)
+                _mp2 = _re2.search(r"'path':\s*'([^']+)'", _it) or _re2.search(r"'url':\s*'([^']+)'", _it)
+                if _mm2 and _mp2:
+                    method, path = _mm2.group(1).upper(), _mp2.group(1)
+            mm = _re2.match(r"^\s*(GET|POST)\s+(\S+)", _it)
+            if mm:
+                method, path = mm.group(1), mm.group(2)
+            else:
+                path = str(item).strip()
+        path = path.strip().strip("'\"")
+        if not path.startswith("/"):
+            continue
+        url = urljoin(origin + "/", path.lstrip("/")) if origin else path
+        if not url or url in done or url in existing:
+            continue
+        tasks.insert(0, {
+            "tool": "http_request",
+            "arguments": {"method": method, "url": url, "session": "anon"},
+            "description": f"源码未鉴权入口复放 {method} {path}（source_audit）",
+            "priority": 6,
+        })
+        done.add(url)
+        existing.add(url)
+        added += 1
+    if added:
+        state.planner.forced_unauth = list(done)
+        logger.info("forced_unauth_tasks", count=added,
+                    round=getattr(state, "execution_round", 0))
+    return tasks
+
+
+def _probe_confirm_bindings(state: Any) -> str:
+    """扫描历史里"探测有差异"的参数，给出下一步该用哪个 confirm_* 收口。"""
+    rows: List[str] = []
+    seen = set()
+    for item in (getattr(state, "history", None) or []):
+        if not isinstance(item, dict):
+            continue
+        for r in (item.get("results") or []):
+            if not isinstance(r, dict):
+                continue
+            tool = str(r.get("tool") or "")
+            if tool not in ("probe_param", "http_fuzz", "response_diff", "filter_profile"):
+                continue
+            args = r.get("arguments") or {}
+            param = str(args.get("param") or "").strip()
+            if not param:
+                continue
+            out = str(r.get("output") or "")[:1500]
+            if not re.search(r"different|hit|差异|命中|param_effective", out):
+                continue
+            low = param.lower()
+            if any(k in low for k in ("url", "redirect", "next", "return", "target", "link", "jump")):
+                hint = "confirm_redirect（外跳）/ confirm_ssrf（内网回连）"
+            elif any(k in low for k in ("file", "path", "theme", "download", "tpl", "template")):
+                hint = "confirm_file_read（路径穿越）/ confirm_xxe（XML 解析）"
+            elif any(k in low for k in ("cmd", "exec", "command", "shell", "ping")):
+                hint = "confirm_cmdi"
+            elif any(k in low for k in ("token", "jwt", "auth")):
+                hint = "confirm_jwt"
+            else:
+                hint = "confirm_cmdi / confirm_ssti / confirm_xss（按回显上下文选一个）"
+            row = f"  · 参数 {param}（来自 {tool} 的差异）→ {hint}"
+            if row not in seen:
+                seen.add(row)
+                rows.append(row)
+    return "\n".join(rows[:6])
+
+
+def _plan_write_gate(tasks: Any, session_id: str = "",
+                     planner: Any = None) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """计划期第二道闸：直接写存储型 sink 的 http_request 任务不进队。
+
+    执行期守卫是最后一道；这一步让 LLM 在规划时就换成 confirm_deser，
+    避免"守卫失效 → 写坏表"的单点依赖（2026-12-13 25421）。
+    store_dirty（触发端已被写脏）时，除认证接口外一律不再放行写请求。
+    """
+    from urllib.parse import urlparse
+    from .. import tree as _tree
+
+    _auth_hints = ("login", "logout", "signin", "signup", "register",
+                   "token", "auth", "captcha")
+    kept: List[Dict[str, Any]] = []
+    dropped: List[Dict[str, Any]] = []
+    for t in tasks or []:
+        if not isinstance(t, dict) or str(t.get("tool") or "") != "http_request":
+            kept.append(t)
+            continue
+        args = t.get("arguments") or {}
+        if not isinstance(args, dict) or str(args.get("method") or "GET").upper() not in ("POST", "PUT", "PATCH"):
+            kept.append(t)
+            continue
+        url = str(args.get("url") or "")
+        if planner is not None and getattr(planner, "store_dirty", False):
+            low = url.lower()
+            if not any(h in low for h in _auth_hints):
+                dropped.append({"tool": "http_request",
+                                "method": str(args.get("method")),
+                                "url": url, "reason": "store_dirty_frozen"})
+                continue
+        try:
+            urls = _tree.write_urls(str(session_id or ""), url=url)
+        except Exception:  # noqa: BLE001
+            urls = []
+        hit = False
+        for w in urls:
+            try:
+                pa, pb = urlparse(url), urlparse(str(w or ""))
+                if not pa.netloc or not pb.netloc:
+                    hit = pa.path.rstrip("/") == pb.path.rstrip("/")
+                else:
+                    hit = ((pa.scheme, pa.netloc, pa.path.rstrip("/"))
+                           == (pb.scheme, pb.netloc, pb.path.rstrip("/")))
+            except Exception:  # noqa: BLE001
+                hit = False
+            if hit:
+                break
+        if hit:
+            dropped.append({"tool": "http_request", "method": str(args.get("method")),
+                            "url": url, "reason": "stored_sink_write"})
+        else:
+            kept.append(t)
+    return kept, dropped
+
+
 class PlannerMixin:
     """规划节点：提示词组装、任务落地、计划补丁、方向分析。"""
 
     async def _planner_node(self, state: DeepAgentState) -> DeepAgentState:
         """规划节点 - 让 LLM 生成任务列表"""
         state = _normalize_state(state)
+        # 会话号：执行器建树/子代理读树都依赖它；图状态里可能没有
+        try:
+            if not getattr(state, "session_id", ""):
+                _sid = str(getattr(self, "session_id", "") or "")
+                if _sid:
+                    state.session_id = _sid
+        except Exception:  # noqa: BLE001
+            pass
         logger.info("planner_start", round=state.execution_round + 1)
 
         # ── 从续跑目标里恢复「用户回答带来的事实」────────────────────
@@ -281,7 +908,12 @@ class PlannerMixin:
 
         # 场景关联手册的 payload 片段：告诉"怎么测"（去重后限 2 个手册，控制长度）
         scenario_payload_hint = ""
-        if _scn_hits:
+        if not _inject_payloads():
+            # 检索指令优先：payload 交给工具按需取，不常驻提示词
+            kb_hint = ""
+            skill_hint = ""
+            ctf_hint = ""
+        if _scn_hits and _inject_payloads():
             _pfiles: List[str] = []
             for _name, _angles, _files in _scn_hits:
                 for _f in _files:
@@ -337,6 +969,36 @@ class PlannerMixin:
 
         # ── 结构化利用链视图（附录 C.4）：节点 have/missing/unknown + 卡点 ──
         chain_view_hint = chain_lib.render_prompt(state.planner.chains or [], max_chars=1500)
+        try:
+            _bind = _probe_confirm_bindings(state)
+            if _bind:
+                chain_view_hint = (chain_view_hint or "") + (
+                    "\n【确证绑定】这些参数探测有差异，下一步用对应 confirm_* 收口，不要停在疑似：\n" + _bind + "\n")
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _adv_hint = chain_lib.render_advance_hint(
+                state.planner, goal=str(getattr(state, "current_goal", "") or ""))
+            if _adv_hint:
+                chain_view_hint = (chain_view_hint or "") + _adv_hint
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _creds = list(getattr(state.planner, "leaked_creds", None) or [])
+            if _creds:
+                chain_view_hint = (chain_view_hint or "") + (
+                    "\n【泄露凭据】响应里出现的账号口令（优先用于登录，别先爆破字典）：\n"
+                    + "\n".join("  · %s/%s  ← %s" % (c.get("username"), c.get("password"),
+                                                       str(c.get("url"))[:120]) for c in _creds[:3])
+                    + "\n")
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _sink_hint = _render_sink_hint(state)
+            if _sink_hint:
+                chain_view_hint = (chain_view_hint or "") + "\n" + _sink_hint + "\n"
+        except Exception:  # noqa: BLE001
+            pass
         questions_view_hint = _render_questions_view(state.planner)
 
         # ── 基础测试矩阵（P1b）：每个已识别场景的最少测试项，按场景名查表注入 ──
@@ -629,6 +1291,7 @@ class PlannerMixin:
             )
 
         _TOOL_DESCRIPTIONS = {
+    "think": "记录一步推理（不访问目标）：说明当前假设、判据、下一步要验证什么；想清楚后必须跟一个真实工具调用。",
             "browser_navigate":     "导航到已知URL（禁止搜索引擎）",
             "browser_execute_js":   "执行页面JS",
             "browser_get_content":  "获取页面HTML",
@@ -640,6 +1303,7 @@ class PlannerMixin:
             "http_history":         "只读列 Caido 历史流量（参数名 limit/host/method/status/path_contains）；返回 id 供 http_history_detail 取原始报文",
             "http_history_detail":  "按 id 取 Caido 历史原始请求/响应报文（参数名 id）",
             "http_surface":         "结构化测绘 URL（入口/表单/参数/模块/软404；参数名 url/depth/max_pages）——换目标或需要入口清单时先用它",
+        "param_discover":      "隐藏参数发现（参数名 url/method/session/max_candidates）：对入口探测未暴露的 GET/POST 参数名，命中差异后再交给 probe_param/confirm_*",
             "probe_param":          "参数编码变体矩阵（参数名 url/param/value/method/session/baseline_len/raw）：把同一载荷按明文/urlencode/base64/去填充/hex/二次编码/PHP序列化逐个试，用状态码+长度差+flag特征判定哪种形态才对——参数值形态不明（路径/文件名/编码串）时先用它；若手里有该请求的原文（http_history_detail 的 request），填 raw 让服务端按原文重放，只替换参数值，不依赖你自己拼编码",
             "verify_session":       "确认某个 session 是否真的进了后台（参数名 url/session/candidates）：回访后台候选页→200 且不是登录页才判 verified；301/302 跳到非登录页也算——登录命中后先用它确认会话，别凭 301 没有 Set-Cookie 就判定失败",
             "enumerate_actions":    "抓页面抽动作入口（参数名 url/session）：返回带参数的入口清单（url/params/note）与表单字段——拿到后台/会员页后先用它列动作，再挑与链节点相关的做参数矩阵",
@@ -651,12 +1315,26 @@ class PlannerMixin:
             "confirm_sqli":         "确证 SQL 注入（参数名 url/param/session）：真/假条件对比 + 报错特征，响应有差异或出现数据库报错才 confirmed——怀疑注入点时用它，不要凭一次引号报错就下结论",
             "confirm_idor":         "确证越权（参数名 url/param/session_auth/session_anon）：同一资源「带会话能读、无会话读不到」才 confirmed——拿到后台会话后优先用它验证 id 类参数",
             "confirm_upload":       "确证上传点（参数名 url/field/session）：multipart 探测只给弱证据（服务端接受了上传），落地路径/可执行性还要再用 http_request 取回",
+            "confirm_cmdi":         "确证命令注入（参数名 url/param/session）：用 echo 打独有标记，分号/竖线/命令替换都试；页面有变化但没有标记只能算疑似",
+            "confirm_ssti":         "确证模板注入（参数名 url/param/session）：用随机乘积当标记，页面出现乘积才确认",
+            "confirm_xss":          "确证反射型 XSS（参数名 url/param/session）：脚本片段必须原样出现在响应里，被转义/编码过滤不算",
+            "confirm_redirect":     "确证开放重定向（参数名 url/param/session）：跳到外域且带独有标记才算；仅 302 不算",
+            "confirm_ssrf":         "确证 SSRF（参数名 url/param/session/probe_url）：参数改成内网/回连地址后响应必须出现回连标记",
+            "confirm_xxe":          "确证 XXE（参数名 url/body/session）：XML 实体读 /etc/passwd 或 win.ini，回显文件内容才算",
+            "confirm_jwt":          "确证 JWT 弱校验（参数名 url/token/header）：alg=none 重签后能进受保护页才算",
+            "confirm_deser":        "确证存储型反序列化（参数名 url/param/write_url/write_param/payload/mode/session）：先记读取端基线，再写入序列化载荷，回读对比——读取端出现载荷标记或 unserialize 错误特征才算触发；只有 500/无差异都不算。写读两跳明确后用它，不要手写探针再肉眼比对",
+            "gadget_scan":          "源码里找 POP gadget（参数名 root/limit/command/paths/language）：反序列化已 confirmed 但还没 RCE 时用；静态提取「类→魔术方法/读属性即调用→危险 sink」并直接给出可写入的 payload+marker，类名属性名都来自目标源码。language=java 时只给 readObject→sink 与依赖事实（Java 需外部构造器，不伪造 payload）；PHP 源码已扫过、没有候选就说明该源码不能升级，别重复扫",
+            "code_audit_scan":      "源码审计（参数名 root/limit/paths/languages）：读本地 zip/目录里的 PHP+Python 源码，找危险 sink（命令执行/反序列化/SQLi/SSRF/SSTI/XXE/文件读写）与附近的可控输入来源，返回带 file/line/sink/vuln_class/to 的候选线索；只读本地不碰目标。拿到候选后可作为 spawn_agent 的 goal 依据，或由 code_audit 子代理自动转 handoff",
+            "spawn_agent":          "派发一个子代理独立执行（参数名 agent/goal，可选 steps/success/parent/skills）：每个 goal 生成 GoalSpec（id/状态/尝试次数可查），子代理有自己的轮次和预算，下一轮优先跑。内置代理：deser/auth/recon/source/file/access/injection/client/validator/rce/code_audit（sqli/ssti/ssrf/xxe 由 injection 派生）；agent 取新名字并必须传 skills（先 list_subagent_skills 看清单，最多 5 个）才创建 LLM 驱动的动态技能代理（如 api-reviewer、upload-hunter），由技能文档+当前状态自主规划工具调用；不传 skills 的自定义名会被直接拒绝（不会入队）。steps 是你预先拆好的具体工具调用，形如 [{\"tool\":\"execute_python\",\"arguments\":{\"code\":\"...\"}}]——确定性代理只有带 tool+arguments 的步骤会执行（工具必须在该代理工具集内，否则丢弃）；不给 steps 就由它自己按状态规划，返回里会带 advice 提醒。需要深挖某方向时用它，不要自己亲手发包；同一目标失败后带 parent=<旧 spec id> 重派（最多 2 次）",
+            "wait_agents":          "查看子代理会话与 GoalSpec（参数名 agent 可空）：返回各代理 status/rounds/steps/findings/最近一步与 hint，以及 spec 的 id/status/attempts/steps/reason/next_hint。调度前先看谁跑完、谁还要继续；stop=no_plan 表示它自己产不出计划，别原样重派——给它写 steps，或先派 source/recon 补前置产出",
+            "finish_scan":          "请求收尾（参数名 summary）：把结论要点交给报告节点，并附 GoalSpec 完成/失败统计。确认没有未覆盖的高价值入口或预算耗尽时用它",
+            "list_subagent_skills": "列出可派发的动态子代理技能（无参数）：返回技能名/说明/可声明工具，spawn_agent 的 skills 参数只能取这里的名字（最多 5 个）",
             "skill":                "用某个技能（参数名 id）：等价于 skill_get(apply=true)，服务端按技能步骤确定性展开，占位符（url/param/session）由服务端填好",
             "cred_spray":           "弱口令/字典爆破（参数名 url/mode/product/max_attempts/session）：产品默认口令→小字典50→中字典500，命中返回账密、遇锁定/验证码即停——有登录表单/后台入口时先用它，不要自己写循环试口令；有 Caido 抓到的登录原文时它自动走重放，不再自己拼表单",
             "framework_probe":      "框架专属目录探测（参数名 url/product/max_paths）：按页面指纹识别框架后只打它的特征目录（actuator/wp-login/manager 等），命中返回路径与说明——识别到/怀疑某框架时先探它，不要拿通用字典盲扫",
             "webshell_exec":        "在已落地的 webshell 上执行命令（参数名 url/cmd/param/method/session）：写入成功后先执行 id/uname -a 证明命令执行，再按目标读文件/提权；返回里 output 是命令回显",
             "filter_profile":       "WAF/校验指纹矩阵（参数名 url/param/method/body_type/payloads）——先看清什么被拦再设计绕过",
-            "known_chain":          "离线已知链情报（参数名 product/version）——画像后查该产品的链、前提与所需证据",
+                    "web_search":           "检索公开资料（参数名 query/max_results）：CVE、框架利用方式、报错含义、默认口令——不知道某个指纹/报错/参数怎么利用时先查资料，再决定动作",
             "knowledge_search":     "搜索知识库",
             "knowledge_get_detail": "知识库详情",
             "knowledge_save":       "保存知识库",
@@ -665,6 +1343,50 @@ class PlannerMixin:
             f"  - {name}: {_TOOL_DESCRIPTIONS.get(name, '(no description)')}"
             for name in self.tools.keys()
         )
+        # 子代理能力表：root 写 steps 时必须知道目标代理手里有哪些工具，
+        # 否则会派出“该代理工具集里不存在”的步骤（执行时被丢弃）。
+        try:
+            from ..subagents.orchestrator import Orchestrator as _SubOrch
+            _rows = [f"{a.name}({','.join(list(a.tools)[:5])})" for a in _SubOrch().agents]
+            _rows += ["rce(confirm_cmdi/webshell_exec；独立升级代理，cmdi 由它处理，任何漏洞/上传 webshell/源码 sink 都可 handoff 给它)",
+                      "code_audit(code_audit_scan)",
+                      "sqli/ssti/ssrf/xxe（由 injection 按 param_diffs 信号自动派生）",
+                      "动态技能代理：spawn_agent(agent=<任意名>, skills=[...])"]
+            if _rows:
+                tool_desc_lines += "\n  [可用子代理] " + "；".join(_rows)
+        except Exception:  # noqa: BLE001
+            pass
+        if str(os.getenv("AGENT_ROOT_ORCHESTRATOR", "0")).strip().lower() in (
+                "1", "true", "yes", "on"):
+            tool_desc_lines += (
+                "\n  [编排模式] 你是调度者：不要亲自调用 http_request/probe_param/confirm_*/"
+                "execute_python/execute_shell/gadget_scan；需要目标动作就 spawn_agent"
+                "（能用 steps 把动作拆成具体 tool+arguments），"
+                "读结果用 wait_agents（看 GoalSpec 状态），收尾用 finish_scan。"
+                "\n  调度顺序：先 wait_agents 看现状 → 只派“还缺的那一步”→ 代理 stop=no_plan "
+                "时给它补 steps（或先派 source 拿源码），不要原样重复 spawn；"
+                "同一代理最多 2 次、每轮最多 2 个。"
+                "\n  动态技能代理：目标是下方 [技能目录] 覆盖的长尾漏洞（CORS/GraphQL/OAuth/"
+                "路径穿越/业务逻辑/竞态/缓存投毒/HTTP 走私等），或内置代理 stop=no_plan "
+                "且你给不出 steps 时，必须用 spawn_agent(agent=<新名字>, goal=..., "
+                "skills=[技能名, ...]) 创建 LLM 驱动的专家代理；skills 必须取 [技能目录] 的名字"
+                "（最多 5 个）。自定义名字不传 skills 会被直接拒绝（不会入队），"
+                "不要自己取个新名字却不传 skills；名字恰好等于技能名时自动按该技能创建。"
+            )
+            try:
+                from ..subagents.skill_registry import catalog as _skill_catalog
+                _cat = _skill_catalog(max_chars=900)
+                if _cat:
+                    tool_desc_lines += "\n  [技能目录]\n    " + _cat.replace("\n", "\n    ")
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                from ..subagents.orchestrator_tools import status_digest as _digest
+                _txt = _digest(state.planner)
+                if _txt:
+                    tool_desc_lines += "\n  [子代理状态] " + _txt
+            except Exception:  # noqa: BLE001
+                pass
 
         # 已确认漏洞摘要
         confirmed_summary = json.dumps(
@@ -695,6 +1417,41 @@ class PlannerMixin:
             state.planner.route_stats or {},
             _known_grammars,
         )
+
+        # 源码包已下载 → 提示内置 source_audit（Strix P0：审计→候选链，不向用户要源码）
+        _zip_urls = []
+        for _f in (getattr(state.planner, "facts", None) or []):
+            _v = getattr(_f, "value", None)
+            if _v is None and isinstance(_f, dict):
+                _v = _f.get("value")
+            if isinstance(_v, dict):
+                _u = str(_v.get("url") or "")
+                if _u.lower().endswith((".zip", ".tar.gz", ".tgz", ".rar", ".7z")):
+                    _zip_urls.append(_u)
+        source_audit_hint = ""
+        _sa = getattr(state.planner, "source_audit", None)
+        if isinstance(_sa, dict) and (_sa.get("sinks") or _sa.get("unauth_actions")):
+            _acts = "; ".join(str(a)[:60] for a in (_sa.get("unauth_actions") or [])[:6])
+            _sinks = "; ".join(str(s)[:60] for s in (_sa.get("sinks") or [])[:8])
+            _gads = "; ".join(
+                f"{g.get('file')}:{g.get('line')} __{g.get('method')}→{g.get('call')}"
+                for g in (_sa.get("gadgets") or [])[:6] if isinstance(g, dict)
+            )
+            _rts = "; ".join(str(x)[:90] for x in (_sa.get("route_lines") or [])[:6])
+            source_audit_hint = (
+                f"源码审计已完成（版本 {str(_sa.get('version') or '?')[:30]}）。"
+                f"未鉴权入口: {_acts or '无'}；sink 坐标: {_sinks or '无'}。"
+                f"POP 候选: {_gads or '无'}；源码路由: {_rts or '无'}。"
+                "按 sink→入口构造候选链：先 source_snippet 读 sink/gadget 上下文，"
+                "再沿 route_lines 找可达入口，参数可控+未鉴权可达的那条优先验证。"
+            )
+        elif _zip_urls:
+            source_audit_hint = (
+                "源码包已获取（%s）。不要手写解压/正则：调用 execute_python 执行 "
+                "source_audit('<本地 zip 路径或解压目录>')，一次返回版本、未鉴权 action"
+                "（auth=False）、sink 与路由；按 sink→action 生成候选链任务并逐个验证。"
+                % _zip_urls[0][:80]
+            )
 
         # 强制切换方向指令
         pivot_instruction = ""
@@ -749,7 +1506,7 @@ class PlannerMixin:
             if _session_hist else ""
         )
 
-        _JSON_TEMPLATE = f"""输出JSON（必须严格遵循，只输出JSON）:\n{{\n    "plan_mode": "init | update | final",\n    "total_rounds": 6,\n    "rounds_adjust": 0,\n    "test_plan": {{"objective": "目标一句话", "directions": [{{"direction": "A03-SQL注入", "cases": [{{"id": "A03-1", "desc": "用例说明+payload要点", "status": "pending"}}]}}]}},\n    "test_plan_patch": {{"directions": [{{"direction": "A03-SQL注入", "cases": [{{"id": "A03-1", "status": "done"}}, {{"id": "A03-7", "desc": "新增用例", "status": "pending"}}]}}]}},\n    "threat_model": {{"assets": ["核心资产"], "trust_boundaries": [{{"name": "边界名", "desc": "说明"}}], "entry_points": [{{"id": "EP1", "url": "/login", "method": "POST", "params": ["username"], "auth_required": false, "reachable": true}}], "counterexamples": ["自认安全待证伪的假设"]}},\n    "target_brief": {{"profile": {{"product": "产品名", "version": "版本", "framework": "语言/框架", "known_chains": ["该产品该版本的公开链"]}}, "capabilities": {{"identity": "none|weak|admin", "source_access": false, "notes": "当前持有什么凭据/位置"}}, "hypothesis": {{"chain": "本阶段主攻的一条链", "prereq": "这条链还缺什么前提", "status": "testing|blocked_by_prereq|confirmed|discarded"}}}},\n    "test_analysis": {{"response_pattern": "上轮响应差异", "failure_reason": "失效原因", "new_angles": ["角度1", "角度2"]}},\n    "tasks": [{{"tool": "工具名", "arguments": {{"参数": "值"}}, "description": "测试值 + 预期观测点"}}],\n    "reasoning": "综合判断",\n    "vuln_focus": "当前 OWASP 方向（如 A03-SQL注入）",\n    "tried_summary": "本轮测试摘要",\n    "scenarios": [{{"name": "登录认证", "status": "observed", "entries": ["/index.php?m=user&f=login"], "angles": ["默认口令 admin/admin 一次"], "evidence": ["EP1 / 登录页 9850B"], "confidence": "medium"}}],\n    "ask_user": [{{"question": "命令执行回显是无回显盲打，需要一台外部 OOB 主机做 DNS 外带验证，是否有可用域名？", "options": ["提供域名", "跳过该链"], "chain_id": "chain-1", "needed_for": "OOB 验证"}}],\n    "chain_updates": [{{"id": "chain-1", "goal": "后台getshell", "steps": [{{"node": "后台会话", "kind": "auth", "state": "missing", "evidence": ["admin/admin 失败 574B"]}}, {{"node": "后台模板编辑", "kind": "write", "state": "unknown"}}], "blocked_at": "后台会话", "next": "枚举登录入口 + 试默认口令"}}]\n}}\n字段说明: plan_mode=当前模式({_plan_mode}); total_rounds 仅 init 填写(2-{self.max_iterations}轮，规划总思考轮数，仅为参考基线); rounds_adjust=轮数增减申请(-2~+2整数，默认0，须基于轮数建议与文档进展，reasoning 中说明理由); test_plan 仅 init 输出【完整文档】; test_plan_patch 用于 update/final——只列本轮新增或状态变更的用例(按 id 定位，status=done/found/failed/pending)，未列出的用例系统自动保留，禁止靠"重新输出全量"来更新; threat_model 仅 init 必填（资产/信任边界/入口点 EP1..EPn/反例假设），update/final 省略; tasks[].depends_on 可选(1-based 位置指向本 tasks 列表前置任务，如浏览器核验任务依赖扫描任务；无依赖的任务并行执行，依赖满足后才启动); 其余字段每轮必填。; scenarios 每轮填写——这是你（LLM）对场景的判断，不是规则匹配：name 用自然语言（登录认证/API/上传/搜索/后台/文件读取…），entries 必须来自上文「攻击面事实」里出现过的路径或威胁模型里的 EP 编号（服务端会校验，悬空条目会被降级），angles 写具体测试动作（测什么参数、发什么请求、看什么回显），status 只能从 observed/testing/tested/blocked/out_of_scope 里选，source 由服务端填；chain_updates 每轮增量提交：id 稳定（复用已有链 id 表示推进），steps 按顺序写节点，state=have 必须有已确认漏洞/资产证据（服务端会校验），blocked_at 写卡住的节点名，next 写解锁所需的下一步动作；已确认漏洞必须出现在某条链的 have 节点里。; target_brief 每轮必填：profile 写产品/版本/框架与该版本已知链，capabilities 写当前身份与源码可见性，hypothesis 写本轮唯一主攻链及其前提与状态（blocked_by_prereq 时本轮任务必须是补前提）；ask_user 仅当"必须用户提供前提才能继续"（白名单/OOB/授权破坏性测试/验证码）时输出，每轮≤2条、全程≤6条，能自己做的先做（账号/口令/Cookie 一律不许问：服务端用 cred_spray 自行爆破并在命中后自动建会话，已有凭据或本轮已排爆破时这类提问会被直接丢弃）；提问同时把对应场景 status 置 blocked，并在链的 blocked_at 写明卡点；禁止问"是否继续"这类空问题"""
+        _JSON_TEMPLATE = f"""输出JSON（必须严格遵循，只输出JSON）:\n{{\n    "plan_mode": "init | update | final",\n    "total_rounds": 6,\n    "rounds_adjust": 0,\n    "test_plan": {{"objective": "目标一句话", "directions": [{{"direction": "A03-SQL注入", "cases": [{{"id": "A03-1", "desc": "用例说明+payload要点", "status": "pending"}}]}}]}},\n    "test_plan_patch": {{"directions": [{{"direction": "A03-SQL注入", "cases": [{{"id": "A03-1", "status": "done"}}, {{"id": "A03-7", "desc": "新增用例", "status": "pending"}}]}}]}},\n    "threat_model": {{"assets": ["核心资产"], "trust_boundaries": [{{"name": "边界名", "desc": "说明"}}], "entry_points": [{{"id": "EP1", "url": "/login", "method": "POST", "params": ["username"], "auth_required": false, "reachable": true}}], "counterexamples": ["自认安全待证伪的假设"]}},\n    "target_brief": {{"profile": {{"product": "产品名", "version": "版本", "framework": "语言/框架", "known_chains": ["该产品该版本的公开链"]}}, "capabilities": {{"identity": "none|weak|admin", "source_access": false, "notes": "当前持有什么凭据/位置"}}, "hypothesis": {{"chain": "本阶段主攻的一条链", "prereq": "这条链还缺什么前提", "status": "testing|blocked_by_prereq|confirmed|discarded"}}}},\n    "test_analysis": {{"response_pattern": "上轮响应差异", "failure_reason": "失效原因", "new_angles": ["角度1", "角度2"]}},\n    "delegate": ["deser", "auth"],\n    "tasks": [{{"tool": "工具名", "arguments": {{"参数": "值"}}, "description": "测试值 + 预期观测点"}}],\n    "reasoning": "综合判断",\n    "vuln_focus": "当前 OWASP 方向（如 A03-SQL注入）",\n    "tried_summary": "本轮测试摘要",\n    "scenarios": [{{"name": "登录认证", "status": "observed", "entries": ["/index.php?m=user&f=login"], "angles": ["默认口令 admin/admin 一次"], "evidence": ["EP1 / 登录页 9850B"], "confidence": "medium"}}],\n    "ask_user": [{{"question": "命令执行回显是无回显盲打，需要一台外部 OOB 主机做 DNS 外带验证，是否有可用域名？", "options": ["提供域名", "跳过该链"], "chain_id": "chain-1", "needed_for": "OOB 验证"}}],\n    "chain_updates": [{{"id": "chain-1", "goal": "后台getshell", "steps": [{{"node": "后台会话", "kind": "auth", "state": "missing", "evidence": ["admin/admin 失败 574B"]}}, {{"node": "后台模板编辑", "kind": "write", "state": "unknown"}}], "blocked_at": "后台会话", "next": "枚举登录入口 + 试默认口令"}}]\n}}\n字段说明: plan_mode=当前模式({_plan_mode}); total_rounds 仅 init 填写(2-{self.max_iterations}轮，规划总思考轮数，仅为参考基线); rounds_adjust=轮数增减申请(-2~+2整数，默认0，须基于轮数建议与文档进展，reasoning 中说明理由); test_plan 仅 init 输出【完整文档】; test_plan_patch 用于 update/final——只列本轮新增或状态变更的用例(按 id 定位，status=done/found/failed/pending)，未列出的用例系统自动保留，禁止靠"重新输出全量"来更新; threat_model 仅 init 必填（资产/信任边界/入口点 EP1..EPn/反例假设），update/final 省略; tasks[].depends_on 可选(1-based 位置指向本 tasks 列表前置任务，如浏览器核验任务依赖扫描任务；无依赖的任务并行执行，依赖满足后才启动); 其余字段每轮必填。; scenarios 每轮填写——这是你（LLM）对场景的判断，不是规则匹配：name 用自然语言（登录认证/API/上传/搜索/后台/文件读取…），entries 必须来自上文「攻击面事实」里出现过的路径或威胁模型里的 EP 编号（服务端会校验，悬空条目会被降级），angles 写具体测试动作（测什么参数、发什么请求、看什么回显），status 只能从 observed/testing/tested/blocked/out_of_scope 里选，source 由服务端填；chain_updates 每轮增量提交：id 稳定（复用已有链 id 表示推进），steps 按顺序写节点，state=have 必须有已确认漏洞/资产证据（服务端会校验），blocked_at 写卡住的节点名，next 写解锁所需的下一步动作；已确认漏洞必须出现在某条链的 have 节点里。; target_brief 每轮必填：profile 写产品/版本/框架与该版本已知链，capabilities 写当前身份与源码可见性，hypothesis 写本轮唯一主攻链及其前提与状态（blocked_by_prereq 时本轮任务必须是补前提）；ask_user 仅当"必须用户提供前提才能继续"（白名单/OOB/授权破坏性测试/验证码）时输出，每轮≤2条、全程≤6条，能自己做的先做（账号/口令/Cookie 一律不许问：服务端用 cred_spray 自行爆破并在命中后自动建会话，已有凭据或本轮已排爆破时这类提问会被直接丢弃）；提问同时把对应场景 status 置 blocked，并在链的 blocked_at 写明卡点；禁止问"是否继续"这类空问题"""
 
         # ── 只注入当前模式需要的字段示例（update/final 不需要 test_plan 与
         #    threat_model 的完整示例，init 不需要补丁示例）：每轮省 0.3~1.1k 字符。
@@ -900,7 +1657,44 @@ class PlannerMixin:
                 logger.info("planner_surface_compacted", chars=len(surface_facts_hint))
             except Exception as _esc:  # noqa: BLE001
                 logger.warning("planner_surface_compact_failed", error=str(_esc)[:120])
+        # 评测模式：场景目录/场景手册属于题型提示，默认关闭（AGENT_SCENARIO_HINTS=1 才开）
+        try:
+            from .. import seed_policy as _seedp
+            if not _seedp.scenarios_enabled():
+                scenario_hint = ""
+                scenario_recog_hint = ""
+                scenario_payload_hint = ""
+            logger.info("seed_hints", scenarios=_seedp.describe()["scenarios"],
+                        known_chains=_seedp.describe()["known_chains"])
+        except Exception:  # noqa: BLE001
+            pass
+        _retr_hint = _retrieval_directive(state)
+        # 树在另一个函数里构建/读取；这里按 state 重新加载，避免 locals() 取不到。
+        _tree_p = None
+        try:
+            from .. import tree as _tree_mod2
+            _sid_p = str((state.get("session_id") if isinstance(state, dict)
+                          else getattr(state, "session_id", "")) or "")
+            _tree_p = _tree_mod2.load(_sid_p) if _sid_p else None
+            if not _tree_p:
+                _tree_p = _tree_mod2.load("default")
+        except Exception:  # noqa: BLE001
+            _tree_p = None
+        _cov_hint = _coverage_gap_text(_tree_p)
+        try:
+            _chain_hint = _tree_mod2.render_chain_hint(_tree_p)
+        except Exception:  # noqa: BLE001
+            _chain_hint = ""
+        try:
+            _pl_p = state.get("planner") if isinstance(state, dict) else getattr(state, "planner", None)
+            _deser_view = _deser_chain_view(_pl_p, _tree_p) if _pl_p is not None else ""
+        except Exception:  # noqa: BLE001
+            _deser_view = ""
         hint_block, _hint_stats = _assemble_hint_block([
+            ("retrieval_directive", _retr_hint, _HINT_TIER_T0),
+            ("coverage_gap", _cov_hint, _HINT_TIER_T0),
+            ("sink_chain", _chain_hint, _HINT_TIER_T0),
+            ("deser_chain_view", _deser_view, _HINT_TIER_T0),
             ("state_brief", _brief_text, _HINT_TIER_T0),
             ("hypotheses", _hyp_text, _HINT_TIER_T0),
             ("observations", _obs_text, _HINT_TIER_T1),
@@ -913,6 +1707,7 @@ class PlannerMixin:
             ("pending_verify", pending_verify_hint, _HINT_TIER_T0),
             ("evidence_gap", evidence_gap_hint, _HINT_TIER_T0),
             ("route_grammar", route_hint, _HINT_TIER_T0),
+            ("source_audit", source_audit_hint, _HINT_TIER_T0),
             ("tried_payloads", tried_payloads_hint, _HINT_TIER_T5),
             ("same_output", same_output_hint, _HINT_TIER_T1 if _brief_text else _HINT_TIER_T0),
             ("kb_payloads", kb_hint, _HINT_TIER_T5),
@@ -934,6 +1729,7 @@ class PlannerMixin:
             ("steering", steering_hint, _HINT_TIER_T0),
             ("blockers", blockers_view, _HINT_TIER_T0),
             ("credentials", credentials_view, _HINT_TIER_T0),
+            ("capability_gaps", getattr(getattr(state, "planner", None), "capability_hint", "") or "", _HINT_TIER_T1),
             ("consent", consent_view, _HINT_TIER_T0),
             # 归一后的攻击面事实：路由/表单/参数/软404 基线，Planner 的地基，
             # 2026-11-27 因种子段吃满预算被丢 19/19 轮，Planner 只能盲打。
@@ -959,7 +1755,8 @@ class PlannerMixin:
         )
 
 
-        prompt = f"""\n{_JSON_TEMPLATE}\n\n━━━ 目标 ━━━\n当前目标: {_real_goal(state.current_goal)}\n{brief_hint}{inventory_hint}{session_ctx}\n执行轮次: {state.execution_round + 1} / 共 {_plan_total} 轮\n本次规划模式: {_plan_mode}\n{exploration_guidance}\n\n━━━ 测试文档（计划驱动主线）━━━\n当前文档: {_test_plan_str}\n文档进度: {_plan_progress}\n总轮数基线: {_plan_total}（已执行 {state.execution_round} 轮，剩余 {_plan_total - state.execution_round} 轮）\n上轮轮数建议: {_rounds_suggestion_str}\n{_mode_req}\n\n━━━ 状态 ━━━\n历史摘要: {summary}\n已确认漏洞: {confirmed_summary}\n当前方向: {state.planner.current_vuln_focus or "从A01开始"}\n已完成: {state.planner.completed_directions}\n已停滞: {state.planner.stalled_directions}\n被拒策略: {json.dumps(_rejected_brief, ensure_ascii=False)[:100]}\n{"历史经验: " + "; ".join(state.planner.long_term_goals[:3]) if state.planner.long_term_goals else ""}\n{hint_block}\n\n━━━ 攻击面方向（域 × 子方向，逐一测试，3轮无果换方向）━━━\n{state.planner.applicable_directions or (' | '.join(_ALL_DIRECTION_NAMES))}\n{"（已按目标域筛选适用方向，优先测试列出的方向）" if state.planner.applicable_directions else ""}\n"""
+        _dyn_skill_hint = _dynamic_skill_force_hint(state)
+        prompt = f"""\n{_JSON_TEMPLATE}\n\n━━━ 目标 ━━━\n当前目标: {_real_goal(state.current_goal)}\n{brief_hint}{inventory_hint}{session_ctx}\n执行轮次: {state.execution_round + 1} / 共 {_plan_total} 轮\n本次规划模式: {_plan_mode}\n{exploration_guidance}\n{_dyn_skill_hint}\n━━━ 测试文档（计划驱动主线）━━━\n当前文档: {_test_plan_str}\n文档进度: {_plan_progress}\n总轮数基线: {_plan_total}（已执行 {state.execution_round} 轮，剩余 {_plan_total - state.execution_round} 轮）\n上轮轮数建议: {_rounds_suggestion_str}\n{_mode_req}\n\n━━━ 状态 ━━━\n历史摘要: {summary}\n已确认漏洞: {confirmed_summary}\n当前方向: {state.planner.current_vuln_focus or "从A01开始"}\n已完成: {state.planner.completed_directions}\n已停滞: {state.planner.stalled_directions}\n被拒策略: {json.dumps(_rejected_brief, ensure_ascii=False)[:100]}\n{"历史经验: " + "; ".join(state.planner.long_term_goals[:3]) if state.planner.long_term_goals else ""}\n{hint_block}\n\n━━━ 攻击面方向（域 × 子方向，逐一测试，3轮无果换方向）━━━\n{state.planner.applicable_directions or (' | '.join(_ALL_DIRECTION_NAMES))}\n{"（已按目标域筛选适用方向，优先测试列出的方向）" if state.planner.applicable_directions else ""}\n"""
 
         # ── 静态前缀（跨轮逐字一致 → 命中 provider 前缀缓存）──────────────
         # 角色/工具表/手册/字典/知识库/规划原则全部前置，动态内容（目标、文档、
@@ -978,7 +1775,36 @@ class PlannerMixin:
             content = await graph_support._llm_invoke_with_retry(self.llm, prompt, max_tokens=12000)
             plan = _extract_json(content)
             if plan and plan.get("tasks"):
-                state.current_tasks = plan.get("tasks")
+                state.current_tasks = [t for t in (plan.get("tasks") or []) if isinstance(t, dict)]
+                state.current_tasks = _force_confirm_tasks(state, state.current_tasks)
+                state.current_tasks = _sink_tasks(state, state.current_tasks)
+                state.current_tasks = _force_unauth_tasks(state, state.current_tasks)
+                # root 下发：plan JSON 里可点名 delegate=["deser", ...]，
+                # 这些代理在 executor 的独立回合里先跑自己的计划（不排 root 队列）。
+                try:
+                    _dl = plan.get("delegate") or []
+                    _names = [str((x or {}).get("agent") if isinstance(x, dict) else (x or ""))
+                              for x in (_dl if isinstance(_dl, list) else [_dl])]
+                    _names = [n.strip() for n in _names if str(n).strip()]
+                    if _names:
+                        state.planner.delegations = _names[:6]
+                        logger.info("subagent_delegations", agents=state.planner.delegations)
+                except Exception as _dl_err:  # noqa: BLE001
+                    logger.warning("subagent_delegations_failed", error=str(_dl_err)[:120])
+                # P1 影子模式：子代理计划与旧任务对账，只记录不改执行
+                try:
+                    from ..subagents import shadow as _shadow
+                    _shadow.record_shadow(self, state)
+                except Exception as _shadow_err:  # noqa: BLE001
+                    logger.warning("shadow_record_failed", error=str(_shadow_err)[:160])
+                # P2 接管（只增不改，≤3 条/轮）：Auth 建会话、Source 读 sink 上下文
+                try:
+                    from ..subagents import takeover as _takeover
+                    _takeover.merge_tasks(state)
+                    # P6：把上一轮代理执行时给出的后续任务并入本轮（每条最多补 2 个）
+                    _takeover.merge_agent_next(state, limit=2)
+                except Exception as _tk_err:  # noqa: BLE001
+                    logger.warning("subagent_takeover_failed", error=str(_tk_err)[:160])
                 try:
                     from .. import hypothesis as _hyp_mod
                     _miss = _hyp_mod.validate_tasks(
@@ -1002,16 +1828,6 @@ class PlannerMixin:
                                 "tool": "http_surface",
                                 "arguments": {"url": _target, "depth": 1},
                                 "description": "首轮确定性测绘：入口/表单真实参数/模块/软404基线（先生成事实，再规划）",
-                            })
-                        _prod = ""
-                        _pb = plan.get("target_brief") if isinstance(plan.get("target_brief"), dict) else {}
-                        if isinstance(_pb.get("profile"), dict):
-                            _prod = str(_pb["profile"].get("product") or "")
-                        if _prod and "known_chain" not in _names:
-                            _inject.append({
-                                "tool": "known_chain",
-                                "arguments": {"product": _prod, "version": str((_pb.get("profile") or {}).get("version") or "")},
-                                "description": f"查 {_prod} 的已知链与前提（prereq 即下一轮任务）",
                             })
                         if _inject:
                             state.current_tasks = _inject + list(state.current_tasks)
@@ -1336,9 +2152,6 @@ class PlannerMixin:
                         state.planner.assets or [],
                     )
                     _chains = _crep["chains"]
-                    if _prod:
-                        _chains = chain_lib.merge_known(
-                            _chains, _prod, _ver, max_chains=4, limit=2)
                     if not _chains:
                         _chains = chain_lib.fallback_chains(
                             state.planner.surface or {},
@@ -1372,6 +2185,36 @@ class PlannerMixin:
                     )
                 except Exception as _ec:  # noqa: BLE001
                     logger.warning("chains_apply_failed", error=str(_ec)[:160])
+
+                # ── 链前置：缺"源码"时，先把 scan_seeds 里的归档 URL 取回来 ──
+                try:
+                    _tasks_src = plan.get("tasks")
+                    if isinstance(_tasks_src, list) and not getattr(state.planner, "source_audit", None):
+                        for _c in (state.planner.chains or []):
+                            if str(_c.get("status")) != "active":
+                                continue
+                            _miss_txt = " ".join(str(x) for x in (_c.get("missing") or []))
+                            if "源码" not in _miss_txt:
+                                continue
+                            _cand = ""
+                            for _u in (state.planner.scan_seeds or []):
+                                if re.search(r"\.(zip|tar\.gz|tgz|rar|7z)(\?|$)", str(_u), re.I):
+                                    _cand = str(_u)
+                                    break
+                            if not _cand:
+                                break
+                            if not any(str((t or {}).get("arguments", {}).get("url")) == _cand
+                                       for t in _tasks_src if isinstance(t, dict)):
+                                _tasks_src.append({
+                                    "tool": "http_request",
+                                    "arguments": {"method": "GET", "url": _cand},
+                                    "description": f"链前置·源码获取：{_cand[:120]}",
+                                    "purpose": "链缺少源码，先取回并审计",
+                                })
+                                logger.info("source_prereq_task_added", url=_cand[:120])
+                            break
+                except Exception as _esp:  # noqa: BLE001
+                    logger.warning("source_prereq_failed", error=str(_esp)[:120])
 
                 # ── 卡点提问落地（ask_user → planner.user_questions）──────
                 try:
@@ -1505,14 +2348,23 @@ class PlannerMixin:
                     except Exception as _etm2:  # noqa: BLE001
                         logger.warning("threat_model_seed_update_failed",
                                        error=str(_etm2)[:120])
-                    if not getattr(state.planner, "threat_model", None):
+                    # API-only 靶场常见"零 route/form"：只要有测试计划/已知链/技术栈/
+                    # 端点事实，就说明目标仍是可测的，只记软提示，不累计失败次数。
+                    _tp_now = getattr(state.planner, "test_plan", None)
+                    _mat = bool(
+                        (_tp_now.get("cases") or _tp_now.get("tasks"))
+                        if isinstance(_tp_now, dict) else _tp_now
+                    ) or bool(getattr(state.planner, "chains", None)) \
+                        or bool(getattr(state.planner, "tech", None))
+                    if not getattr(state.planner, "threat_model", None) and not _mat:
                         state.planner.threat_model_failures = int(
                             getattr(state.planner, "threat_model_failures", 0) or 0) + 1
                 try:
                     from .. import threat_model as _tm_mod3
                     _gate = _tm_mod3.gate_stop_reason(
                         getattr(state.planner, "threat_model", None),
-                        int(getattr(state.planner, "threat_model_failures", 0) or 0))
+                        int(getattr(state.planner, "threat_model_failures", 0) or 0),
+                        material=_mat)
                 except Exception:  # noqa: BLE001
                     _gate = ""
                 if _gate:
@@ -1624,6 +2476,32 @@ class PlannerMixin:
         except Exception as e:
             logger.error("planner_failed", error=str(e))
             state.current_tasks = await self._planner_retry(state)
+
+        # ── 计划期证据门：确证任务必须带目标/参数，其余任务必须带成功判据 ──
+        try:
+            from .. import intent as _intent_mod
+            _kept, _st = _intent_mod.gate_tasks(list(state.current_tasks or []))
+            if _st.get("rejected"):
+                logger.warning("intent_gate_rejected",
+                               count=len(_st["rejected"]),
+                               rejected=_st["rejected"][:3])
+            if _st.get("filled"):
+                logger.info("intent_gate_filled", count=_st["filled"],
+                            total=_st.get("total"))
+            state.current_tasks = _kept
+        except Exception as _eig:  # noqa: BLE001
+            logger.warning("intent_gate_failed", error=str(_eig)[:140])
+
+        # ── 计划期写门：直接写存储型 sink 的任务改成 confirm_deser ──────
+        try:
+            _pg_sid = str(getattr(state, "session_id", "") or "")
+            state.current_tasks, _pg_dropped = _plan_write_gate(
+                state.current_tasks, _pg_sid, getattr(state, "planner", None))
+            if _pg_dropped:
+                logger.warning("plan_gate_write_blocked", count=len(_pg_dropped),
+                               dropped=_pg_dropped[:3])
+        except Exception as _epg:  # noqa: BLE001
+            logger.warning("plan_gate_failed", error=str(_epg)[:140])
 
         return state
 
@@ -1808,6 +2686,10 @@ class PlannerMixin:
 
     def _goal_achieved_safe(self, state: DeepAgentState) -> bool:
         """校验 LLM 的 goal_achieved：适用范围必须被 completed∪stalled 覆盖。\n\n        未做方向预筛（applicable_directions 为空）时，以测试文档声明的方向为范围，\n        而不是默认全部 17 个——后者要求 17 个子方向全覆盖，实际永远达不到，\n        会让 goal_achieved 恒定被拦。\n        """
+        # 2026-12-09 实测：LLM 会把自己判成 goal_achieved，但没有机读目标物；
+        # 这类"达成"不能进报告（29924 曾因此误报）。
+        if not (getattr(state.planner, "goal_artifact", None) or {}).get("token"):
+            return False
         done = set(state.planner.completed_directions) | set(state.planner.stalled_directions)
         covered = {_dir_code(d) for d in done if _dir_code(d)}
         applicable = state.planner.applicable_directions
@@ -2088,9 +2970,9 @@ class PlannerMixin:
                 f"  · {h.get('path')} → {h.get('status')}（{h.get('note') or '无说明'}）"
                 for h in forb[:6]) + "\n")
         if prods and not hits and not forb:
-            lines.append("该框架的专属目录本次均未命中（可能被软404/403遮挡），改用 known_chain 查它的入口与版本。\n")
+            lines.append("该框架的专属目录本次均未命中（可能被软404/403遮挡），改用 http_surface 与源码审计确认入口与版本。\n")
         lines.append("用法: 直接 http_request 打上面命中的路径（保留原始路径与参数名）；"
-                     "不要再拿通用字典扫同一批名字；查该框架的已知链用 known_chain。\n")
+                     "不要再拿通用字典扫同一批名字；用框架路径探测与源码审计确认入口。\n")
         return "".join(lines)[:1600]
 
     # ── 前端情报 / Caido 观测（用户 2026-12-01：JS 与代理记录都应进上下文）────
@@ -2186,7 +3068,10 @@ class PlannerMixin:
             if refl.get("next_direction"):
                 summary.append(f"下一步: {refl['next_direction']}")
             if refl.get("next_payloads"):
-                summary.append(f"建议payload: {refl['next_payloads'][:3]}")
+                # 历史里的 payload 一律不回灌给 LLM：只保留“还差多少条建议”，
+                # 具体载荷必须按本轮源码/响应重新构造（flow-n29314b 抄旧探针写坏数据表）。
+                summary.append(
+                    f"建议payload: 共 {len(refl.get('next_payloads') or [])} 条（内容已隐藏，需按本轮证据自行构造）")
 
         # ── 上上轮反思（帮助 LLM 看出趋势）──────────────────────────────
         if len(state.reflector.reflection_log) >= 2:
@@ -2205,7 +3090,7 @@ class PlannerMixin:
             insight_lines = [f"  · {s.strategy} | 场景: {s.applicable_scenarios[:3]}" for s in recent_insights]
             summary.append(f"可复用经验:\n" + "\n".join(insight_lines))
 
-        return "\n".join(summary) if summary else "无历史"
+        return scrub_payloads("\n".join(summary)) if summary else "无历史"
 
     def _scenario_recognition_hint(self, state, scn_hits=None, tm_eps=None) -> str:
         """首轮场景识别协议：方法论骨架 + 输出契约（方案 v2 附录 C.3）。

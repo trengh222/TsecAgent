@@ -54,6 +54,12 @@ def _version_match(rule: str, version: str) -> bool:
 
 def lookup(product: str, version: str = "", limit: int = 5) -> Dict[str, Any]:
     """按产品名/别名+版本查已知链；查不到时退回通用链。"""
+    try:
+        from .. import seed_policy as _sp
+        if not _sp.known_chains_enabled():
+            return {"products": [], "chains": [], "generic": [], "disabled": True}
+    except Exception:  # noqa: BLE001
+        pass
     db = _load()
     products = (db.get("products") or {}) if isinstance(db, dict) else {}
     key = str(product or "").strip().lower()

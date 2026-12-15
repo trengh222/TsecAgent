@@ -153,15 +153,16 @@ def test_llm_goal_without_evidence_but_pending_question_is_blocked():
     assert st.planner.stop_reason == "blocked_by_user"
 
 
-def test_llm_goal_with_confirmed_vuln_keeps_goal_achieved():
-    """有 confirmed 漏洞（真实战果）时仍按目标达成收尾。"""
+def test_llm_goal_with_confirmed_vuln_but_no_artifact_is_not_goal_achieved():
+    """有 confirmed 漏洞但没有机器目标物 → 不能报 goal_achieved（24753 实测：
+    SQL/文件读取被判 confirmed，但 flag 没拿到，仍被写成"目标达成"）。"""
     st = _state(total_rounds=10)
     st.execution_round = 3
     st.should_continue = False
     st.planner.confirmed_vulns = [{"title": "后台未授权读取 theme 参数", "type": "未授权访问"}]
 
     assert _graph()._should_continue(st) == "summarize"
-    assert st.planner.stop_reason == "goal_achieved"
+    assert st.planner.stop_reason != "goal_achieved"
 
 
 # ── 报告写入 ────────────────────────────────────────────────────────────────

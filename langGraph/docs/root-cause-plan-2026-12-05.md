@@ -803,3 +803,167 @@ login_session: {"ok": true, "reason": "", "cookie_names": ["adminsid"],
 **第二步（状态卡替换原文）**：`surface_facts` 在卡存在时重渲染为 1200 字符短版并降为 T1；`surface_skeleton` 降 T5，`asset_panel/chain_notes/facts` 降 T2；卡存在时提示词预算收紧为 `min(默认, 10500)`。实测长篇段 `15,577 → 10,395` 字符（预算 10,500，自动丢弃 `asset_panel/skill_payloads/kb_payloads/ctf_payloads/domain/surface_skeleton/cwe_patterns`），e2e 仍 `goal_achieved`，全量 903 passed。
 
 **代价/风险**：预算收紧后手册类补充段（产品 payload、CVE 模式）在段多时会整段丢弃；首轮 `bootstrap` 若与种子段叠加可能被截断。后续可按"命中场景才注入对应 payload 段"替代全量塞入。
+
+## 二十、三处实战修复：停止原因 / 登录态回放 / 报表入参（2026-12-08）
+
+**背景**：25092 实测（6 轮/54 工具/351.7s）已经拿到 `/www.zip` 源码泄露和 `/api/users` 明文口令、`/api/login` 登录成功，但随后没有再用会话回放 `/api/update`、`/api/list`，最终 `stop=goal_achieved` 且 `artifact` 为空；报表里同工具多行共用第一份入参。
+
+1. **停止原因**（`nodes/reflector.py`）：轮数耗尽分支的“confirmed_vulns → goal_achieved”增加 `goal_artifact.token` 条件；无目标物时落 `no_finding/blocked`，不再假成功。
+2. **登录态回放**（`nodes/executor.py`）：`_post_auth_probe` 之后调用 `_replay_auth_surface`——从 endpoint facts 取最多 6 个 URL，用新建的会话重放，结果回到本轮 results 并入账 facts；`_pick_replay_urls` 负责去重/限定。解决“未登录探测→看到登录页→判入口不存在”。
+3. **报表入参**（`_flow_run4.py`）：参数映射由 `(round, tool)` 改为 `(round, desc)`，取不到再退回 tool，避免同工具多行共享第一份参数。
+
+**测试**：新增 `test_login_replay_and_stop.py`（stop 2、入参 1、pick 2）与 `test_auth_surface_replay.py`（helper 2）；全量 **910 passed**。
+
+**新发现（待修）**：同日 v2 复跑在 API-only 目标上 2 轮就触发 `no_threat_model` 收尾（15:34），还没到登录/回放环节——威胁模型门禁应对“零 surface”豁免，或降级成软提示。
+
+**补充（同日）**：v2 复跑暴露 
+o_threat_model 对 API-only 目标过严（零 route/form，2 轮即停）。已改为软门禁：只要存在测试计划/已知链/技术栈，就只记软提示、不累计失败、不写 stop_reason；新增 material 参数与两例测试，全量 **912 passed**。
+
+## 二十一、自主性修复：源码审计 / 提问事实核对 / 沙箱放行（2026-12-08）
+
+针对 24041 自主跑测（无任何线索）暴露的三个卡点，做了三项修复：
+
+1. **Python 沙箱放行源码审计**（`deepagent/mcp/executors/PythonExecutor.py`）
+   - 白名单加 `zipfile/io/pathlib/codecs`，`_ALLOWED_PATHS` 增加 `%TEMP%`；
+   - 线上实测：此前 18 次 `安全验证失败: 禁止导入模块 zipfile/io`，修复后不再出现（仅剩语法错误被拦）。
+2. **提问前先核对事实**（`deepagent/graph_support.py`）
+   - `_fact_satisfies_blocker`：facts 里已有 `.zip`/源码、或已拿到凭据时，不再问用户要；
+   - `_blocker_self_serviceable`：只对 generic 类（源码/测绘/构造/重放）跳过提问，`param/credential` 照旧问；
+   - 线上日志：`fallback_question_skipped_self_service`、`fallback_question_skipped_by_facts` 按预期触发。
+3. **源码审计助手 + 提示**（`deepagent/source_audit.py`、planner `source_audit_hint`）
+   - `source_audit(path)` 一次返回：框架版本、控制器公开动作（含 `auth=False` 未鉴权标注）、路由行、unserialize/命令执行等 sink 及行号片段；
+   - 沙箱注入 `source_audit`/`source_snippet`，execute_python 工具描述里可见；
+   - planner 在 facts 出现 `.zip` 时注入 T0 提示，要求用 `source_audit` 而非手写解压/正则。
+
+**验证**：`tests/test_autonomy_fixes.py` 6 例通过（沙箱放行、事实核对、source_audit 输出、未鉴权动作识别）；聚焦回归 26 例通过。
+**24041 复跑**：n24041c 中 generic 提问已被跳过，但 agent 未调用 `source_audit`，重复 3 次 credential 提问后 `blocked_by_user`；随后靶场下线（全部 node4 实例 TCP 拒绝），n24041d 无法完成。待靶场恢复后按 `source_audit` 提示复跑验证到 flag。
+
+## 二十、P0 核心循环：意图编译 + DVM 证据复核（2026-12-08 晚）
+
+**目标**：把"执行任务"从"做了什么"升级为"验证了什么假设、证据是否成立"。
+
+1. **意图编译** `deepagent/intent.py`
+   - `TaskSpec`：hypothesis / purpose / observation / expected / preconditions；
+   - 弱假设（"探测攻击面""尝试获取""继续"等复述型）自动替换为按工具的默认假设与成功判据；
+   - executor 在任务执行前 `compile_task()`，结果 task 里带 `intent`，供反思/报告追溯。
+
+2. **DVM 证据复核** `deepagent/verifier.py`
+   - confirm_* 返回 `confirmed` 时，executor `_dvm_probe()` 用证据 URL **独立重发一次只读请求**，
+     按响应内容（flag 特征、/etc/passwd、uid=、登录页、空响应、SQLi 长度差）判 accept/refute/unknown；
+   - refute → 结论降级 INCONCLUSIVE（`dvm_refuted`），accept 才入库 confirmed_vulns（`dvm_accepted`）；
+   - evidence 结构（method/url/status/excerpt）随结果保存，供报告"证据与复现"。
+   - 兼容两条结果路径：meta_executor 包装（`output`）与自动推进拆包结果（无 `output`）。
+
+3. **测试**：`tests/test_intent_verifier.py` 12 例（编译/弱假设替换/文件读取判据/SQLi 判据/DVM 探针 accept + refute）；
+   全量回归见当轮日志。
+
+**验证**：本地 28935 线索跑两次，agent 均直接走 `verify_session/enumerate_actions` 捷径、未调用 confirm_*，
+DVM 未被实跑触发；因此本轮以单测（含 FakeMeta 走 `_dvm_probe` 真实分支）为证据，标"代码完成、实跑待触发"。
+**遗留**：①用"必须 confirm 才能出漏洞"的实验目标触发实跑；②compile 目前是确定性默认值，LLM 编译（Reflector 出假设 → 编译任务）未做；
+③planner 提示词里的假设绑定仍来自 P0 的 hypothesis 账本，未与 intent 合并。
+
+## 二十三、链推进去产品化与 Strix 借鉴（2026-12-09）
+
+**背景**：`chain.next_tasks` 与 `executor._post_auth_probe` 里写死过 `/admin.php?m=ui&f=downloadtheme`、`theme`/`file` 参数、`/flag` 取值和"蝉知"分支，还各有一份重复定义（Python 后定义覆盖先定义，改错一份不生效）。目标：删重复、去产品化、按 Strix 思路改进推进。
+
+**1）删重复**：`chain.advance_by_session` 由 2 份收敛为 1；`executor._post_auth_probe` / `_adjudicate_finding_sync` 各留 1 份（删掉后定义的第二份）。
+
+**2）去产品化（通用推导层）**：
+- `classify_action(url, params, method)`：仅用通用词汇（download/read/upload/exec…）把动作分成 read/upload/exec/write；
+- `surface_actions(planner)`：从 `surface.routes` + `surface.forms` 推导动作清单（去重）；
+- `probe_values(goal)`：取值优先用目标里显式路径（如"读取 /data/config.php"），其次目标含 flag 时 `/flag`，最后 `/etc/passwd` 一类通用路径；
+- `next_tasks`：候选顺序 = 链 entry（文本里可抠出的路径）→ surface 动作 → `_file_candidates` 兜底；参数 = URL 查询参数 → 表单字段 → `planner.untried_params` → 链文本里的通用参数名 → `file`；
+- `_post_auth_probe`：凭据命中后只从 surface read 动作里选，不再有产品分支；
+- `_skill_ctx` 的占位取值也不再写死 `/flag`。
+- 测试：`test_chain_auto_file_first.py`/`test_chain_auto_advance.py` 改用通用夹具（`/module/download?file=`），并加"chain.py 不得出现目标写死字面量"的回归测试。
+
+**3）Strix 借鉴（已落地部分）**：
+- **能力清单驱动推进**：`render_advance_hint()` 把 surface 动作按 read→upload 排序成"候选边"，带参数与建议工具，注入 planner 的 `chain_view_hint`——模型每轮都能看到"下一跳能打哪里"，而不是自己猜；
+- **负证据记忆**：`note_trial()/ _is_refuted()` 把 confirm_* 结论写进 `planner.chain_trials`（最近 80 条），`next_tasks` 跳过已 refuted 的 `(url,param,value)`，避免同一组合反复烧轮次；
+- **证据门禁**：保留 `normalize_chain` 的"have 必须有可追溯证据"（无证据降级 unknown），推进只认响应证据；漏洞结论仍由 DVM 独立复核；
+- **未做（诚实）**：①Strix 式独立验证子代理（隔离上下文/权限）；②DAG 分支的期望值规划（目前单链 + 候选排序）；③exec/命令类动作缺对应 confirm 工具；④多身份（普通用户/管理员）并行验证。
+
+**测试**：新增 `tests/test_chain_advance_ranked.py` 4 例；链相关 27 passed；`test_p0_reasoning/test_convergence_dedupe_auth/test_auth_surface_replay/test_autonomy_fixes/test_strix_p0` 63 passed；全量见当轮日志。
+
+**原则（开发约定）**：不为任何单个靶场写死路径、参数、取值或产品名；动作/参数/取值一律从 `surface` + `goal` 推导；同一逻辑只允许一份实现。
+
+## 二十四、注入类漏洞方向补齐（2026-12-09）
+
+### 现状缺口
+方向矩阵此前只有 文件读取/注入类(SQLi)/越权/上传/弱口令 有 `confirm_*` 三态工具；命令注入、模板注入、XSS、开放重定向 只有 `probe_param`/`http_fuzz` 的差异探测，没有"已确认/已排除/证据不足"的判定，报告也无法把这类结果写成可复核结论。
+
+### 本次补齐
+- `deepagent/confirm.py`：抽 `_inject_probe`（打标记 → 看响应是否带标记/解码）为一次性生成 4 个工具：
+  - `confirm_cmdi(url,param,session)`: 标记 `NSSM<6hex>`，测 `;echo M`、`|echo M`、`$(echo M)`、反引号；响应含标记才 CONFIRMED，只 200 变化 → INCONCLUSIVE，回显过滤 → REFUTED。
+  - `confirm_ssti(url,param,session)`: 随机数乘积当标记（`{{a*b}}`/`${a*b}`/`#{a*b}`），出现乘积才确认。
+  - `confirm_xss(url,param,session)`: `<svg onload=alert(M)>` 原样出现才确认；被转义/编码 → REFUTED。
+  - `confirm_redirect(url,param,session)`: 跳到外域且 Location/正文含标记才确认；内部跳转 → REFUTED。
+- 注册：`run_agent` 工具表 4 个 `_inject_tool(...)`；planner 工具描述补口径（"页面有变化≠漏洞"）；`intent.DEFAULTS` 补默认假设；`metrics` 计入 HTTP/PROBE 工具集。
+- 测试：`tests/test_confirm_injection.py` 4 例（标记命中/无标记、乘积、原样与转义、外域与内跳）全绿；全量 **941 passed**（标准 ignore 3 个依赖 mcp 的用例）。
+- 验证：服务重启后 fp `393d87c5781f5af8`；`flow-inject2` 在 28935 上跑一轮，观察 planner 是否会用新工具。
+
+### 已知边界
+- 只做"回显型"验证；盲注/时间型（sleep/延时）、存储型 XSS、重定向链组合 未做。
+- 命令注入探测会向目标发 `echo` 片段，只允许在授权目标上使用；报告仍要求 L1/L2 才进"已确认"。
+
+## 二十六、登录链三修：会话校验候选 / 泄露凭据自动登记 / 目标物硬校验（2026-12-09）
+
+### 1) 会话校验的后台首页候选（修"登录成功却判未登录"）
+`semantics._ADMIN_CANDIDATES` 从 5 条 chanzhi 路径扩展为 16 条通用后台首页（`/admin/index`、`/admin/home`、`/admin/dashboard`、`/admin/user/index`、`/index/index`…）。只描述路径形状，不认目标；实测 29924 `verify_session` 由 404 变 `verified=true url=/admin/index`。
+
+### 2) 泄露凭据自动登记（修"随机口令靶场打不动"）
+`executor._harvest_credentials(results, planner)`：任意工具结果里出现 `username/user/account` + `password/passwd/pwd` 的 JSON 字段即登记到 `planner.leaked_creds`（去重、上限 20），并把 `http_status_map` 记下（登录后回放用）。planner 提示词新增【泄露凭据】段。实测 29924：`cred_leak_recorded added=1` → 下一轮用该口令 `POST /api/login` → `登陆成功!` → `verify_session verified=true`。
+
+### 3) 登录后回放（401/403 接口）
+`_post_auth_probe` 增加：登录拿到会话后，回放登录前 401/403 的 URL（≤8 个，GET+session），按状态码变化判活，日志 `post_auth_replay`。本靶场无 401/403 预置接口，未触发，机制待有该形状目标时验证。
+
+### 4) goal_achieved 必须带机读目标物
+`_goal_achieved_safe` 开头硬校验 `planner.goal_artifact.token`；没有目标物一律返回 False（修 29924 曾出现的"goal_achieved 但 artifact 为空"误报）。测试同步更新。
+
+### 验证
+- 新增 `tests/test_cred_harvest.py` 3 例、`tests/test_verify_session_candidates.py` 2 例；全量 **964 passed**。
+- 29924 复跑：6 轮 / 36 工具 / `rounds_exhausted`，登录链已通；`/api/update` 反序列化载荷仍未构造（下一步）。
+
+## 二十七、源码 sink → 利用任务（通用，不认目标）（2026-12-09）
+
+- `planner._top_sinks/_render_sink_hint/_sink_tasks`：从 `planner.source_audit` 取 sink（按 unserialize > command_exec > eval > include > file_read > extract 排序），在链视图注入【源码 sink】提示（file:line + 下一步动作），并在首次发现时强制排一个 `execute_python` 任务：`source_snippet(path,file,line)` 读上下文，要求确认控制参数后构造 payload 并用 `http.post` 写入入口、再请求触发点；`sink_attempts` 防止重复排。
+- 测试 `tests/test_source_sink_tasks.py` 3 例；全量 **967 passed**。
+- 边界：payload 构造仍由模型完成（沙箱提供 source_snippet 与 http.*），服务端只保证"一定去读 sink 并尝试利用"，不内置针对某框架的 POP 链。
+
+## 二十八、web_search 工具接入（2026-12-11）
+
+- 新增 `deepagent/websearch.py`：统一的 `search(query, max_results)`，按
+  `TAVILY_API_KEY` → `SERPER_API_KEY` → Bing HTML → 百度 HTML → DuckDuckGo HTML 顺序回退；
+  返回 `{success, provider, results:[{title,url,snippet}], error?}`，全部网络异常都收敛成结构化错误。
+- 注册为工具 `web_search`（`run_agent.py`，描述进 `planner._TOOL_DESCRIPTIONS`）：
+  用于 CVE / 框架利用方式 / 报错含义 / 默认口令等公开资料检索，不参与漏洞判定。
+- 实现要点：Bing/百度用正则解析结果页（容忍结构变动，解析空即降级）；DDG 结果链接
+  `//duckduckgo.com/l/?uddg=` 会还原真实 URL；日志用 stdlib logger 的 %s 格式。
+- 测试：`tests/test_web_search.py` 5 例 + `tests/test_web_search_bing.py` 3 例（离线 fixture）；
+  全量 **995 passed**；实测 `search("thinkphp 6.0.3 unserialize pop chain")` 走 Bing 返回 3 条真实结果。
+- 目标侧硬编码清理（同日）：`capability/graph_support/planner/chat_server/observation/response_diff`
+  中的 `www.zip`、`NSSCTF{`、`downloadtheme` 等目标/赛事字面量已改为通用判据（扩展名正则、通用 flag 格式）。
+
+## 二十九、提示/检索层改造：检索指令替代 payload 常驻注入（2026-12-11）
+
+### 改动
+- 新增 `_inject_payloads()`（`planner.py`）：`PLANNER_INJECT_PAYLOADS` 默认关；
+  关闭时 `kb_hint`/`skill_hint`/`ctf_hint`/`scenario_payload_hint` 不再拼进提示词，
+  由模型用 `knowledge_search` / `skill_get` / `web_search` 按需检索。
+- 新增 `_retrieval_directive(state)`：从证据键（tech / 最近 error / 首个入口）生成
+  【检索指令】小段（T0）：给出 1–2 条建议查询与工具名，强调"查到的结论写入 assumptions"。
+  只在有证据键时出现，空则不加。
+- 预算：payload 段移除后 hint 预算不变（14000/10500），空间让给 observations/coverage。
+
+### 位置
+- `planner.py`：`_inject_payloads`、`_retrieval_directive`；parts 列表新增 `("retrieval_directive", _retr_hint, T0)`。
+- 默认行为变化：`PLANNER_INJECT_PAYLOADS=1` 可回退旧行为（payload 常驻）。
+
+### 测试
+- `tests/test_retrieval_hint.py` 4 例：证据键→指令、空证据不输出、开关默认关/可开；
+- 全量 **999 passed**；服务 fp `ffeb85b79aced896`。
+
+### 验收（进行中）
+- 目标 `node4.anna.nssnode.cn:23831`：/ 404（软 404）、/admin 302、/www.zip 200。
+- 观察项：`planner_hint_sizes` 中 `kb_payloads/skill_payloads/ctf_payloads` 长度应为 0；
+  日志出现 `retrieval_directive` 尺寸；对比每轮 prompt 字符数与首次有效动作轮次。

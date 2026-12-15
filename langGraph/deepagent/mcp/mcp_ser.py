@@ -62,7 +62,7 @@ class MCPToolServer:
                 # Python 执行工具
                 types.Tool(
                     name="execute_python",
-                    description="Execute Python code in isolated sandbox",
+                    description="Execute Python code in isolated sandbox. Sandbox built-ins: source_audit(path) audits a downloaded source zip/dir (returns sinks/controllers/routes/version); source_snippet(path,file,line) prints line context; http.* SDK available.",
                     inputSchema={
                         "type": "object",
                         "properties": {
@@ -263,23 +263,6 @@ class MCPToolServer:
                     },
                 ),
                 types.Tool(
-                    name="known_chain",
-                    description=(
-                        "查询离线已知攻击链情报（不发请求）：给产品或版本，返回链名/前提/入口/sink/需要的证据/置信度。"
-                        "用它把\"版本识别\"接上\"链路假设\"；每条都必须在现场验证，不能当结论。"
-                    ),
-                    inputSchema={
-                        "type": "object",
-                        "properties": {
-                            "product": {"type": "string", "description": "产品名（如 chanzhi / yzmcms / wordpress）"},
-                            "version": {"type": "string", "description": "版本号，可空"},
-                            "limit":   {"type": "integer", "default": 5},
-                        },
-                        "required": ["product"],
-                    },
-                ),
-                # 知识库工具
-                types.Tool(
                     name="knowledge_search",
                     description=(
                         "Search penetration testing knowledge base. "
@@ -363,7 +346,6 @@ class MCPToolServer:
                 "http_history_detail": self._http_history_detail,
                 "http_surface": self._http_surface,
                 "filter_profile": self._filter_profile,
-                "known_chain": self._known_chain,
                 "knowledge_search": self._knowledge_search,
                 "knowledge_get_detail": self._knowledge_get_detail,
                 "knowledge_save": self._knowledge_save,
@@ -501,16 +483,6 @@ class MCPToolServer:
             self.python_executor.http.filter_profile, url, param, method=method,
             body_type=body_type, payloads=payloads, session=session, delay=delay,
         )
-        return await asyncio.get_running_loop().run_in_executor(None, fn)
-
-    async def _known_chain(self, product: str, version: str = "", limit: int = 5) -> dict:
-        """known_chain 工具：离线已知链情报（不发请求）。"""
-        import asyncio
-        from functools import partial
-
-        from ..knowledge.known_chains import lookup
-
-        fn = partial(lookup, product, version=version, limit=limit)
         return await asyncio.get_running_loop().run_in_executor(None, fn)
 
     async def _knowledge_search(self, query: str, category: str = None, limit: int = 5) -> dict:

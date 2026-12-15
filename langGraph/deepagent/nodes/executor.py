@@ -9,6 +9,7 @@ import functools
 import json
 import os
 import re
+import tempfile
 import zlib
 from collections import deque
 from typing import Literal, Optional, Any, Dict, List, Callable, Set, Tuple, Iterator
@@ -51,6 +52,26 @@ _ADMIN_PATH_RE = re.compile(r"(admin|manage|console|system|dashboard)", re.I)
 # 页面里还有密码输入框 = 还是登录页。用它代替"URL 里有没有 login 字样"：后台改密页
 # 也叫 password，但表单里是 old_password/new_password，没有 type=password 的单输入登录框。
 _PW_INPUT_RE = re.compile(r"type\s*=\s*[\"']?password", re.I)
+
+
+async def _route_execute(meta_executor: Any, task: Dict[str, Any], *,
+                         timeout: Optional[float] = None,
+                         state: Any = None) -> Dict[str, Any]:
+    """子代理任务优先交给代理自己的 handle()；无法接管时回退旧执行路径。
+
+    之所以做在 executor 里而不是替换整条执行链：旧链上的事实入库、覆盖账本、
+    形状闸门、确证入账都还复用；这里只换"谁调用工具"这一层。
+    """
+    if isinstance(task, dict) and str(task.get("source") or "") == "subagent":
+        try:
+            from ..subagents import runtime as _agent_runtime
+            _res = await _agent_runtime.execute(meta_executor, task,
+                                               timeout=timeout, state=state)
+            if _res is not None:
+                return _res
+        except Exception as _exc:  # noqa: BLE001
+            logger.warning("subagent_runtime_failed", error=str(_exc)[:160])
+    return await meta_executor.execute(task)
 
 
 def _safe_urljoin(base: str, ref: str) -> str:
@@ -248,7 +269,14 @@ def _skill_ctx(state: Any) -> Dict[str, Any]:
     if not url:
         url = base
     session = str(getattr(planner, "auth_session", "") or "auth") if planner is not None else "auth"
-    return {"url": url, "base": base, "param": param, "session": session, "value": "/flag"}
+    try:
+        from .. import chain as _chain
+        _vals = _chain.probe_values(str(getattr(state, "current_goal", "") or ""))
+        _value = _vals[0] if _vals else ""
+    except Exception:
+        _value = ""
+    return {"url": url, "base": base, "param": param, "session": session,
+            "value": _value}
 
 
 def _http_sig(result: Dict[str, Any]) -> Optional[Tuple[int, int]]:
@@ -338,6 +366,318 @@ def _shape_gate(task: Dict[str, Any], store: Optional[Dict[str, Any]],
     return {"shape": shape, "same": same, "sig": sig}
 
 
+_FILE_READ_HINTS = ("flag", "download", "read", "file", "path", "theme",
+                    "filename", "export", "log", "backup", "config",
+                    "../", "/etc/", "%2f", "template", "attach")
+
+
+def _confirm_target_ok(tool: str, task: Dict[str, Any]):
+    """confirm_* 只能打“漏洞形状”的目标，返回 (ok, 原因)。
+
+    2026-12-08 实测：planner 用 confirm_file_read 打 /api/users、用
+    confirm_upload 打 /admin.php，DVM 判 refute 后仍反复重试。执行前拦掉
+    语义不符的目标，把原因交回 planner 让它换路。
+    """
+    args = task.get("arguments") or {}
+    url = str(args.get("url") or "").lower()
+    blob = (url + " " + " ".join(str(v).lower() for v in args.values()))[:600]
+    if tool == "confirm_file_read":
+        if any(h in blob for h in _FILE_READ_HINTS):
+            return True, ""
+        return False, ("目标没有文件读取形状（无 flag/file/path/theme/download 等参数），"
+                       "应改用 http_request/http_fuzz 观察响应，或先确认文件读取入口")
+    if tool == "confirm_upload":
+        if any(h in blob for h in ("upload", "file", "image", "avatar", "attach", "import")):
+            return True, ""
+        return False, "目标没有上传形状，应改用 http_request 探测上传入口"
+    return True, ""
+
+
+
+def _diff_signal(blob: str) -> str:
+    """把差异来源归到漏洞族：sql/xss/redirect/ssti/ssrf/cmdi/file，认不出返回 ""。"""
+    b = str(blob or "").lower()
+    if any(k in b for k in ("sql syntax", "mysql", "sqlstate", "you have an error in your sql")):
+        return "sql"
+    if any(k in b for k in ("<script", "onerror", "反射", "reflected", "xss")):
+        return "xss"
+    if any(k in b for k in ("location:", "redirect", "跳转", "302", "301")):
+        return "redirect"
+    if any(k in b for k in ("{{", "${", "<%", "template", "模板")):
+        return "ssti"
+    if any(k in b for k in ("callback", "回连", "oob", "dnslog")):
+        return "ssrf"
+    if any(k in b for k in ("command", "shell", "命令", "rce")):
+        return "cmdi"
+    if any(k in b for k in ("file", "path", "download", "文件", "读取")):
+        return "file"
+    return ""
+
+
+def _collect_param_diffs(results) -> list:
+    """从工具结果里通用地提取"参数差异"（hits/params/param_effective 三种形状）。"""
+    import re as _re
+    out, seen = [], set()
+    _DIFF = _re.compile(r"different|hit|差异|命中|param_effective[=:\s]*True", _re.I)
+
+    def _add(url: str, name: str, source: str, blob: str = "") -> None:
+        key = (url, name.lower())
+        if not name or key in seen:
+            return
+        seen.add(key)
+        out.append({"param": name, "url": url, "source": source,
+                    "signal": _diff_signal(blob)})
+
+    for r in (results or []):
+        if not isinstance(r, dict):
+            continue
+        url = str(r.get("url") or "")
+        tool = str(r.get("tool") or "")
+        hits = r.get("hits")
+        if isinstance(hits, list):
+            for h in hits:
+                if isinstance(h, dict) and h.get("name"):
+                    _add(url, str(h.get("name")), tool,
+                         " ".join(str(h.get(k) or "") for k in ("status", "verdict", "evidence", "diff")))
+            continue
+        params = r.get("params")
+        if isinstance(params, list):
+            for p in params:
+                if not isinstance(p, dict):
+                    continue
+                blob = " ".join(str(p.get(k) or "") for k in ("status", "verdict", "diff", "effective"))
+                name = str(p.get("name") or p.get("param") or "")
+                if name and _DIFF.search(blob):
+                    _add(url, name, tool, blob)
+            continue
+        name = str(r.get("param") or "")
+        blob = " ".join(str(r.get(k) or "") for k in
+                        ("verdict", "param_effective", "diff", "status", "evidence"))
+        if name and _DIFF.search(blob):
+            _add(url, name, tool, blob)
+    return out[:30]
+
+
+def _harvest_credentials(results, planner) -> int:
+    """从任意工具结果里登记（a）HTTP 状态（b）响应中泄露的账号口令。纯结构识别。"""
+    import re as _re
+    _USER = _re.compile(r'"(?:username|user|account)"\s*:\s*"([^"]{2,64})"', _re.I)
+    _PASS = _re.compile(r'"(?:password|passwd|pwd)"\s*:\s*"([^"]{2,96})"', _re.I)
+    creds = list(getattr(planner, "leaked_creds", None) or [])
+    seen = {(str(c.get("username")), str(c.get("password"))) for c in creds}
+    stmap = dict(getattr(planner, "http_status_map", None) or {})
+    added = 0
+    for r in (results or []):
+        if not isinstance(r, dict):
+            continue
+        url = str(r.get("url") or "")
+        status = r.get("status")
+        if isinstance(status, int) and url.startswith("http"):
+            stmap[url] = status
+        _out = r.get("body") or r.get("output") or ""
+        if isinstance(_out, dict):
+            # meta_executor 包装后的结果 output 是 dict：正文在 text/body 字段里，
+            # 整体 json.dumps 会把内层引号转义成 \"，双引号正则匹配不到
+            # → 直接取正文字段，并把转义引号还原后再匹配（flow-n22945a 实测漏抓）。
+            import json as _json_h
+            _parts = [str(_out.get(k) or "") for k in ("text", "body", "content", "stdout")]
+            try:
+                _parts.append(_json_h.dumps(_out, ensure_ascii=False))
+            except Exception:  # noqa: BLE001
+                pass
+            blob = "\n".join(p for p in _parts if p)[:20000]
+            if '\\"' in blob:
+                blob += "\n" + blob.replace('\\"', '"')
+        else:
+            blob = str(_out)[:20000]
+        if not blob:
+            continue
+        u = _USER.search(blob)
+        p = _PASS.search(blob)
+        if u and p:
+            key = (u.group(1), p.group(1))
+            if key not in seen:
+                seen.add(key)
+                creds.append({"username": key[0], "password": key[1], "url": url})
+                added += 1
+    planner.http_status_map = dict(list(stmap.items())[-80:])
+    planner.leaked_creds = creds[-20:]
+    return added
+
+
+def _same_url_path(a: str, b: str) -> bool:
+    try:
+        pa = urlparse(str(a or ""))
+        pb = urlparse(str(b or ""))
+        # 树里的 write_url 可能是相对路径（/api/update），任务里是绝对 URL；
+        # 一端没有 host 时只比 path，否则比 scheme+host+path。
+        if not pa.netloc or not pb.netloc:
+            return pa.path.rstrip("/") == pb.path.rstrip("/")
+        return ((pa.scheme, pa.netloc, pa.path.rstrip("/"))
+                == (pb.scheme, pb.netloc, pb.path.rstrip("/")))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _root_orchestrator_enabled() -> bool:
+    return str(os.getenv("AGENT_ROOT_ORCHESTRATOR", "0")).strip().lower() in (
+        "1", "true", "yes", "on",
+    )
+
+
+_ROOT_ORCH_ALLOW = frozenset({
+    "spawn_agent", "wait_agents", "finish_scan", "list_subagent_skills",
+    "think", "ask_user", "ask_human",
+})
+
+
+def _root_exec_blocked(tool: str) -> bool:
+    """纯编排模式（AGENT_ROOT_ORCHESTRATOR=1）：root 只调度，不亲自向目标发包。"""
+    if not _root_orchestrator_enabled():
+        return False
+    return str(tool or "").strip() not in _ROOT_ORCH_ALLOW
+
+
+def _state_session_id(state: Any) -> str:
+    """LangGraph 状态可能是 dataclass/对象，也可能是 dict；取会话号统一走这里。"""
+    if isinstance(state, dict):
+        return str(state.get("session_id") or "")
+    return str(getattr(state, "session_id", "") or "")
+
+
+def _deser_signal(planner: Any) -> bool:
+    """planner 是否已经掌握“这里有反序列化 sink”的证据（用于守卫 fail-closed）。"""
+    audit = getattr(planner, "source_audit", None) if planner is not None else None
+    if not isinstance(audit, dict):
+        return False
+    if audit.get("deser"):
+        return True
+    for s in audit.get("sinks") or []:
+        if isinstance(s, dict) and str(s.get("kind") or "").lower() in ("unserialize", "deser", "deserialization", "phar"):
+            return True
+    blob = json.dumps(audit, ensure_ascii=False, default=str)[:24000].lower()
+    return "unserialize(" in blob or "deserialize(" in blob
+
+
+_JWT_TOKEN_RE = re.compile(r"eyJ[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}\.[A-Za-z0-9_\-]{5,}")
+
+
+def _note_jwt_tokens(planner: Any, results: Any, round_no: int = 0) -> None:
+    """从工具原始输出里登记 JWT（AuthAgent 下一轮据此排 confirm_jwt 确证）。
+
+    只在结果 JSON 里扫，字符串长度截断防大响应拖慢；按 token 去重，最多 12 条。
+    """
+    if planner is None or not results:
+        return
+    rows = [r for r in (getattr(planner, "jwt_tokens", None) or []) if isinstance(r, dict)]
+    seen = {str(r.get("token") or "") for r in rows}
+    for r in results:
+        try:
+            out = r.get("output") if isinstance(r, dict) else None
+            if out is None:
+                continue
+            task = r.get("task") if isinstance(r, dict) else None
+            args = (task or {}).get("arguments") if isinstance(task, dict) else None
+            url = str((args or {}).get("url") or "")
+            tool = str((task or {}).get("tool") or "") if isinstance(task, dict) else ""
+            blob = json.dumps(out, ensure_ascii=False, default=str)[:16000]
+            for m in _JWT_TOKEN_RE.finditer(blob):
+                tok = m.group(0)
+                if tok in seen:
+                    continue
+                seen.add(tok)
+                rows.append({"token": tok, "url": url, "tool": tool,
+                             "round": int(round_no or 0)})
+                if len(rows) >= 12:
+                    break
+            if len(rows) >= 12:
+                break
+        except Exception:  # noqa: BLE001
+            continue
+    planner.jwt_tokens = rows[-12:]
+
+
+_AUTH_PATH_HINTS = ("login", "logout", "signin", "signup", "register", "token", "auth", "captcha")
+
+
+def _is_auth_path(url: str) -> bool:
+    try:
+        p = urlparse(str(url or "")).path.lower()
+    except Exception:  # noqa: BLE001
+        p = str(url or "").lower()
+    return any(h in p for h in _AUTH_PATH_HINTS)
+
+
+def _note_store_health(planner: Any, tool: str, out: Any) -> None:
+    """把 confirm_deser 的写后健康信号写回 planner（二段式熔断的决策点）。
+
+    - 写后触发端变坏（store_damaged）→ store_dirty=True，预算归零；
+    - 判定 confirmed 且属于反序列化 → deser_confirmed=True（进入候选升级阶段）；
+    - 真正执行过写入 → store_writes 累计（观测/预算依据）。
+    """
+    if planner is None or not isinstance(out, dict):
+        return
+    if out.get("store_damaged"):
+        if not getattr(planner, "store_dirty", False):
+            logger.warning("store_dirty_detected", tool=str(tool)[:48],
+                           url=str(out.get("url") or "")[:100],
+                           evidence=str(out.get("evidence") or "")[:180])
+        planner.store_dirty = True
+        planner.deser_write_budget = 0
+    try:
+        rows = out.get("rows") or []
+        wrote = any(isinstance(r, dict) and r.get("stage") == "write"
+                    and int(r.get("status") or 0) > 0 for r in rows)
+        if wrote:
+            planner.store_writes = int(getattr(planner, "store_writes", 0) or 0) + 1
+    except Exception:  # noqa: BLE001
+        pass
+    text = f"{out.get('vuln_type') or ''} {out.get('probe') or ''}".lower()
+    if (str(out.get("verdict") or "").lower() == "confirmed"
+            and ("反序列化" in text or "deser" in text)):
+        planner.deser_confirmed = True
+
+
+def _stored_sink_write_guard(task: Dict[str, Any], planner: Any, session_id: str = "") -> str:
+    """存储型 sink 的写入统一交给 confirm_deser；手工写坏库会让触发端永久 500。
+
+    2026-12-13 25421 二次污染后改为 fail-closed：
+    - 本会话树/同 host 最近树里的写边 → 拦；
+    - 取不到写边但 planner 已有反序列化证据（源码审计）→ 非认证接口一律禁写；
+    - 任何取树异常都记 error 日志，不再静默 pass。
+    """
+    if str(task.get("tool") or "") != "http_request":
+        return ""
+    args = task.get("arguments") or {}
+    if not isinstance(args, dict):
+        return ""
+    if str(args.get("method") or "GET").upper() not in ("POST", "PUT", "PATCH"):
+        return ""
+    url = str(args.get("url") or "")
+    if not url:
+        return ""
+    # 第二段熔断：触发端已经被写脏（基线 5xx/不可解析），任何存储型写入都只会
+    # 加深损坏——包括"再试一个 gadget 候选"。此时转只读链或等目标重置。
+    if getattr(planner, "store_dirty", False):
+        return ("触发端已被写脏（读取基线 5xx/不可解析），所有存储型写入已冻结；"
+                "改用只读链取证，或等目标数据重置后再测")
+    try:
+        from .. import tree as _tree
+        sid = str(session_id or getattr(planner, "session_id", "") or "")
+        urls = _tree.write_urls(sid, url=url)
+    except Exception as _ge:  # noqa: BLE001
+        logger.error("stored_sink_guard_error", url=url[:120], error=str(_ge)[:160])
+        urls = []
+    for w in urls:
+        if w and _same_url_path(url, w):
+            return ("存储型 sink 的写入已由 confirm_deser 统一执行；"
+                    "手工写入任意字符串/残缺对象会破坏触发端基线（表会永久 500）")
+    if not urls and _deser_signal(planner) and not _is_auth_path(url):
+        return ("源码审计已发现反序列化 sink，但当前会话缺少写边清单；"
+                "非认证接口一律禁止手工写（fail-closed），请改用 confirm_deser")
+    return ""
+
+
 class ExecutorMixin:
     """执行节点：拓扑排序与多 lane 并行执行。"""
 
@@ -345,6 +685,32 @@ class ExecutorMixin:
         """执行节点 - 依赖排序后多模态并行执行任务（§8 Finder）。\n\n        并行策略：\n        - 预检阶段串行（guard 防沉迷 + 指纹硬去重，保证检查逻辑顺序一致）\n        - 执行阶段按模态分道：无状态工具（execute_python/knowledge_*）信号量 3 并发；\n          shell/browser/proxy 各为一条串行道（守护各自会话，互不共享状态），\n          跨模态并行推进（如 HTTP 探测 + 目录爆破 + 浏览器验证同轮同时进行）。\n        - 一轮内 ≥2 个任务回显相同 → 强制 pivot，避免同质任务烧轮次。\n        """
         state = _normalize_state(state)
         logger.info("executor_start", task_count=len(state.current_tasks))
+
+        # ── 统一写守卫挂在 meta_executor 上 ─────────────────────────────
+        # 只挂 run_one 会漏掉确定性路径（source 复放/auto-advance/post_auth 都直连
+        # meta_executor.execute）；这里挂一次，所有 http_request 写都要过守卫。
+        try:
+            _g_sid = _state_session_id(state)
+            _g_planner = getattr(state, "planner", None)
+            self.meta_executor.write_guard = (
+                lambda _t: _stored_sink_write_guard(_t, _g_planner, _g_sid))
+        except Exception as _ghe:  # noqa: BLE001
+            logger.error("stored_sink_guard_attach_failed", error=str(_ghe)[:160])
+
+        # ── root 下发 + 子代理独立回合：被点名的代理先跑完自己的 plan ─────
+        # 独立性：每个代理有自己的步骤预算，执行顺序不再由 root 的任务队列决定；
+        # 这解决的是 2026-12-13 22083 暴露的"deser 写入→触发排到第 6 轮"。
+        results: List[Dict[str, Any]] = []
+        try:
+            from ..subagents import dispatch as _sub_dispatch
+            if _sub_dispatch.enabled():
+                _sub_results = await _sub_dispatch.run_round(
+                    self.meta_executor, state, llm=getattr(self, "llm", None))
+                if _sub_results:
+                    results.extend(_sub_results)
+                    logger.info("subagent_phase_results", count=len(_sub_results))
+        except Exception as _e_sub:  # noqa: BLE001
+            logger.warning("subagent_phase_failed", error=str(_e_sub)[:160])
 
         # ── 确定性参数猎取（P0-2）：认证态下把取资源类入口变成参数矩阵 ─────
         # LLM 常把 "m=ui&f=downloadTheme 200" 当结论，不会猜 theme= 参数；这里由服务
@@ -437,11 +803,16 @@ class ExecutorMixin:
 
         # ── 预检阶段（串行）：防沉迷 + 指纹硬去重 + 路由语法族强制层 ──────
         pending: List[Dict[str, Any]] = []
-        results: List[Dict[str, Any]] = []
         # ── 本轮焦点：只放行与焦点链相关的任务（其余按探路额度限量）──────
         _focus: Dict[str, Any] = {}
         _focus_tried_now: List[str] = []
         _off_focus_used = 0
+        try:
+            from ..focus import OFF_FOCUS_BUDGET as _OFF_BUDGET
+        except Exception:  # noqa: BLE001
+            _OFF_BUDGET = 2
+        _focus_stuck = int((_focus or {}).get("stuck_rounds") or 0) if isinstance(_focus, dict) else 0
+        _focus_budget = _OFF_BUDGET + (1 if _focus_stuck >= 1 else 0)
         try:
             from ..focus import focus_of as _focus_of, focus_gate as _focus_gate, focus_brief as _focus_brief
             _focus = _focus_of(state.planner, state.execution_round)
@@ -484,11 +855,69 @@ class ExecutorMixin:
         _grammars_introduced: set = set()
         _core_exempt_used = 0
         for task in ordered_tasks:
+            # root 编排工具（spawn_agent / wait_agents / finish_scan）：直接读写
+            # planner，不经过 meta_executor，也不向目标发包。
+            try:
+                from ..subagents import orchestrator_tools as _orch
+                _orch_tools = _orch.TOOLS
+            except Exception:  # noqa: BLE001
+                _orch_tools = ()
+            if str(task.get("tool") or "") in _orch_tools:
+                try:
+                    from ..subagents import orchestrator_tools as _orch
+                    _out = _orch.handle(state, task)
+                except Exception as _eo:  # noqa: BLE001
+                    _out = {"ok": False, "error": str(_eo)[:200]}
+                results.append({"task": task, "success": bool(_out.get("ok", True)),
+                                "output": _out, "elapsed_ms": 0})
+                logger.info("orchestration_tool", tool=str(task.get("tool") or ""),
+                            ok=bool(_out.get("ok", True)),
+                            spawned=_out.get("spawned"),
+                            skipped=str(_out.get("skipped") or ""),
+                            agent=str(_out.get("agent") or ""),
+                            skills=_out.get("skills"),
+                            error=str(_out.get("error") or "")[:80])
+                continue
+            # 纯编排模式：root 自己发的探测/确认/执行类任务一律拦下，只留调度工具。
+            if _root_exec_blocked(str(task.get("tool") or "")):
+                results.append({
+                    "task": task,
+                    "success": False,
+                    "error": "root 编排模式禁止亲自执行；请用 spawn_agent 派子代理，"
+                             "用 wait_agents 读进度，结论用 finish_scan 提交",
+                    "blocked_by_orchestrator": True,
+                })
+                logger.info("root_exec_blocked", tool=str(task.get("tool") or ""))
+                continue
+            # gadget_scan 每会话只扫一次：已有结果直接复用，避免重复解压+全量解析。
+            if str(task.get("tool") or "") == "gadget_scan":
+                try:
+                    _cached_gs = getattr(state.planner, "gadget_scan", None)
+                except Exception:  # noqa: BLE001
+                    _cached_gs = None
+                if isinstance(_cached_gs, dict) and (
+                        _cached_gs.get("candidates") or _cached_gs.get("root")):
+                    results.append({"task": task, "success": True,
+                                    "output": {**_cached_gs, "cached": True},
+                                    "elapsed_ms": 0})
+                    logger.info("gadget_scan_reused",
+                                root=str(_cached_gs.get("root") or "")[:80],
+                                candidates=len(_cached_gs.get("candidates") or []))
+                    continue
             # 硬去重：工具 + 归一化参数指纹与会话内历史一致 → 直接跳过（连执行都省）
             # 取值归一（数字/UUID/时间戳 → 占位）比"精确 JSON"更贴近实际：换一个
             # id 重打同一接口是最常见的空转形态，精确指纹拦不住。
             fp = _task_fingerprint(task)
-            if fp in self._exec_fingerprints:
+            _allow_retry = False
+            if fp in self._exec_fingerprints and str(task.get("tool")) == "probe_param":
+                _pa = task.get("arguments") or {}
+                _pk = f"probe|{_pa.get('url')}|{_pa.get('param')}"
+                _tries = getattr(self, "_probe_retries", {}).get(_pk, 0)
+                if _tries < 1:
+                    self._probe_retries = getattr(self, "_probe_retries", {})
+                    self._probe_retries[_pk] = _tries + 1
+                    _allow_retry = True
+            if fp in self._exec_fingerprints and not _allow_retry:
                 results.append({
                     "task": task,
                     "success": False,
@@ -543,9 +972,21 @@ class ExecutorMixin:
             except Exception as _ecx:  # noqa: BLE001
                 logger.warning("consent_check_failed", error=str(_ecx)[:120])
 
+            # ── confirm 目标闸门：只接受与工具语义相符的目标 ──────────
+            if str(task.get("tool") or "") in ("confirm_file_read", "confirm_upload"):
+                _ok_t, _why_t = _confirm_target_ok(str(task.get("tool") or ""), task)
+                if not _ok_t:
+                    results.append({"task": task, "success": False,
+                                    "error": f"confirm 目标与工具语义不符：{_why_t}",
+                                    "confirm_target_mismatch": True})
+                    logger.warning("confirm_target_mismatch", tool=task.get("tool"),
+                                   url=str(((task.get("arguments") or {}).get("url")) or "")[:100],
+                                   why=_why_t[:80])
+                    continue
+
             # ── 焦点闸门：与当前链无关的探路任务按额度放行，其余延后 ──────
             if _focus:
-                _gate = _focus_gate(task, _focus, off_used=_off_focus_used)
+                _gate = _focus_gate(task, _focus, off_used=_off_focus_used, budget=_focus_budget)
                 if _gate.get("status") == "probe":
                     _off_focus_used += 1
                 elif _gate.get("status") == "on_focus":
@@ -658,15 +1099,15 @@ class ExecutorMixin:
         #   · browser 道（browser_*）：单一浏览器页面会话 → 串行
         #   · proxy 道（proxy_*）：Caido 代理 API → 串行（请求可并发但保持顺序可读）
         #   · 未知工具 → 全局保守串行（不并发不冒险）
-        _PARALLEL_TOOLS = {"execute_python", "knowledge_search", "knowledge_get_detail", "knowledge_save", "known_chain"}
+        _PARALLEL_TOOLS = {"execute_python", "knowledge_search", "knowledge_get_detail", "knowledge_save"}
         # 各工具的超时上限（秒）：快失败避免单任务拖死整轮
         _TOOL_TIMEOUTS = {
-            "execute_python": 150, "execute_shell": 120, "browser_navigate": 120,
+            "execute_python": 150, "execute_shell": 25, "browser_navigate": 120,
             "browser_execute_js": 60, "browser_get_content": 60, "browser_screenshot": 60,
             "knowledge_search": 45, "knowledge_get_detail": 45, "knowledge_save": 45,
             "http_request": 60, "http_fuzz": 180,
             "http_history": 45, "http_history_detail": 45,
-            "http_surface": 90, "filter_profile": 150, "known_chain": 20,
+            "http_surface": 90, "filter_profile": 150,
         }
 
         def _modality(tool: str) -> str:
@@ -692,6 +1133,35 @@ class ExecutorMixin:
             tool = str(task.get("tool") or "")
             timeout = _TOOL_TIMEOUTS.get(tool, self.meta_executor.timeout)
             lane = _modality(tool)
+            # 存储型 sink 写入保护：不要手工往写接口塞任意字符串（会把触发表写成永久 500）
+            try:
+                _guard_reason = _stored_sink_write_guard(
+                    task, state.planner, _state_session_id(state))
+            except Exception as _gge:  # noqa: BLE001
+                logger.error("stored_sink_guard_error", error=str(_gge)[:160])
+                _guard_reason = ("写守卫异常且已见反序列化证据：fail-closed 禁止手工写"
+                                 if _deser_signal(state.planner) else "")
+            if _guard_reason:
+                logger.warning("stored_sink_write_blocked",
+                               url=str((task.get("arguments") or {}).get("url", ""))[:120],
+                               reason=_guard_reason[:120])
+                return {"task": task, "success": False, "error": _guard_reason,
+                        "skipped_stored_sink": True, "modality": lane}
+            # P0-1：任务先编译成带假设/判据的 TaskSpec（缺字段的补默认）
+            try:
+                from .. import intent as _intent
+                if not task.get("intent"):
+                    task = _intent.compile_task(task)
+            except Exception:  # noqa: BLE001
+                pass
+            # 子代理产出统计：任务真正进入执行 +executed（成功与否在返回前补 ok）
+            _sub_agent = str(task.get("agent") or "") if str(task.get("source") or "") == "subagent" else ""
+            if _sub_agent:
+                try:
+                    from ..subagents import stats as _sub_stats
+                    _sub_stats.bump(getattr(state, "planner", None), _sub_agent, "executed")
+                except Exception:  # noqa: BLE001
+                    pass
             # 覆盖账本：同 path?param 已试 3 次 → 直接跳过（确定性去重）
             try:
                 from .. import coverage_ledger as _cov
@@ -730,15 +1200,37 @@ class ExecutorMixin:
                             return _h
             except Exception:  # noqa: BLE001
                 _cache_key = ""
+            # 无会话只读 GET（anon，且已是可缓存签名）不进 http 串行锁：
+            # 它们互不依赖、也不会改服务端状态，并发能省掉每轮 5~15s 的排队。
+            _anon_get = (
+                lane == "http" and bool(_cache_key)
+                and str((task.get("arguments") or {}).get("session") or "anon") in ("", "anon")
+            )
             try:
-                if lane == "stateless":
+                if lane == "stateless" or _anon_get:
                     async with _sem:
-                        result = await asyncio.wait_for(self.meta_executor.execute(task), timeout=timeout)
+                        result = await asyncio.wait_for(
+                            _route_execute(self.meta_executor, task, timeout=timeout, state=state),
+                            timeout=timeout)
                 else:
                     async with _lane_locks[lane]:
-                        result = await asyncio.wait_for(self.meta_executor.execute(task), timeout=timeout)
+                        result = await asyncio.wait_for(
+                            _route_execute(self.meta_executor, task, timeout=timeout, state=state),
+                            timeout=timeout)
             except asyncio.TimeoutError:
                 result = {"success": False, "error": f"任务超时（>{timeout}s）"}
+            # http_surface 偶发超时（目标慢）时重试一次，避免入口发现直接丢失
+            if str(tool) == "http_surface" and isinstance(result, dict) \
+                    and "timed out" in str(result.get("error") or "").lower():
+                logger.info("http_surface_retry",
+                            url=str((task.get("arguments") or {}).get("url"))[:120])
+                try:
+                    async with _sem:
+                        result = await asyncio.wait_for(
+                            _route_execute(self.meta_executor, task, timeout=60, state=state),
+                            timeout=60)
+                except Exception as _hre:  # noqa: BLE001
+                    logger.warning("http_surface_retry_failed", error=str(_hre)[:120])
             result["task"] = task
             result["modality"] = lane
             try:
@@ -925,19 +1417,6 @@ class ExecutorMixin:
                 except Exception as _ec:  # noqa: BLE001
                     logger.warning("cred_spray_record_failed", error=str(_ec)[:120])
 
-            # ── known_chain 结果落库（知识绑定）────────────────────────────
-            # 模型读完链就忘：2026-11-29 `noask2` 那轮知识库明写"theme 传 safe64 编码
-            # 的 /flag"，它还是去试明文 ../../../../flag。这里把条目存进
-            # planner.known_chains，由 planner 的「知识绑定」段渲染成可执行动作。
-            if tool == "known_chain" and result.get("success"):
-                try:
-                    from .. import knowledge_binding as _kb
-                    _n = _kb.capture(state.planner, result.get("output"))
-                    if _n:
-                        logger.info("known_chains_captured", added=_n)
-                except Exception as _ek:  # noqa: BLE001
-                    logger.warning("known_chain_capture_failed", error=str(_ek)[:120])
-
             # ── 回显相同检测 ──────────────────────────────────────────────
             output_text = ""
             out = result.get("output")
@@ -952,6 +1431,12 @@ class ExecutorMixin:
                     "重复相同操作不会得到新结果。"
                 )
                 logger.warning("same_output_detected", tool=tool)
+            if _sub_agent and result.get("success"):
+                try:
+                    from ..subagents import stats as _sub_stats
+                    _sub_stats.bump(getattr(state, "planner", None), _sub_agent, "ok")
+                except Exception:  # noqa: BLE001
+                    pass
             return result
 
         if pending:
@@ -989,7 +1474,47 @@ class ExecutorMixin:
                 for t in wave:
                     _assigned.add(id(t))
                 exec_results = await asyncio.gather(*(run_one(t) for t in wave))
+                exec_results = [
+                    r if isinstance(r, dict) else {
+                        "tool": str((t or {}).get("tool") or ""),
+                        "output": str(r),
+                        "success": True,
+                        "modality": "?",
+                        "elapsed_ms": 0,
+                    }
+                    for t, r in zip(wave, exec_results)
+                ]
                 results.extend(exec_results)
+                try:
+                    _pd = _collect_param_diffs(exec_results)
+                    if _pd:
+                        _cur = list(getattr(state.planner, "param_diffs", None) or [])
+                        _seen = {(str(x.get("url")), str(x.get("param")).lower()) for x in _cur}
+                        for _x in _pd:
+                            _k = (str(_x.get("url")), str(_x.get("param")).lower())
+                            if _k not in _seen:
+                                _cur.append(_x)
+                                _seen.add(_k)
+                        state.planner.param_diffs = _cur[-30:]
+                        logger.info("param_diffs_recorded", added=len(_pd),
+                                    total=len(state.planner.param_diffs))
+                except Exception as _epd:  # noqa: BLE001
+                    logger.warning("param_diff_collect_failed", error=str(_epd)[:120])
+                _cred_added = 0
+                try:
+                    _cred_added = _harvest_credentials(exec_results, state.planner)
+                    if _cred_added:
+                        logger.info("cred_leak_recorded", added=_cred_added,
+                                    total=len(state.planner.leaked_creds))
+                except Exception as _ecre:  # noqa: BLE001
+                    logger.warning("cred_leak_collect_failed", error=str(_ecre)[:120])
+                if _cred_added:
+                    try:
+                        _lr = await self._login_with_leaked_creds(state)
+                        if _lr:
+                            results.append(_lr)
+                    except Exception as _elr:  # noqa: BLE001
+                        logger.warning("cred_login_failed", error=str(_elr)[:120])
                 try:
                     from .. import observation as _obs_mod
                     _obs = list(getattr(state.planner, "observations", None) or [])
@@ -1023,6 +1548,9 @@ class ExecutorMixin:
         try:
             from .. import confirm as _confirm
             from .. import finding as _finding
+            logger.info("confirm_engine_scan", n=len(results),
+                        confirm_tasks=[str((r.get("task") or {}).get("tool")) for r in results
+                                       if str((r.get("task") or {}).get("tool") or "").startswith("confirm_")][:6])
             for _r in results:
                 _tk = _r.get("task") if isinstance(_r.get("task"), dict) else {}
                 if not str(_tk.get("tool") or "").startswith("confirm_"):
@@ -1034,7 +1562,25 @@ class ExecutorMixin:
                     except Exception:  # noqa: BLE001
                         _out = {}
                 if not isinstance(_out, dict):
+                    # 自动推进/确证入库路径返回的是已拆包的原始结果（无 output 包装）
+                    _out = _r if isinstance(_r.get("verdict"), str) else None
+                if not isinstance(_out, dict):
                     continue
+                if _out.get("verdict") == _confirm.CONFIRMED and not _out.get("dvm"):
+                    _claim = await self._dvm_probe(_tk, _out)
+                    if _claim:
+                        _out["dvm"] = {"verdict": _claim.get("verdict"),
+                                       "reasons": list(_claim.get("reasons") or [])[:3]}
+                        if _claim.get("evidence"):
+                            _out["evidence_struct"] = _claim["evidence"]
+                        if _claim.get("verdict") == "refute":
+                            _out["verdict"] = "INCONCLUSIVE"
+                            _out["confirmed"] = False
+                            logger.info("dvm_refuted", url=str(_claim.get("request", {}).get("url") or "")[:110],
+                                        reasons=(" | ".join(_claim.get("reasons") or []))[:160])
+                        else:
+                            logger.info("dvm_accepted", verdict=str(_claim.get("verdict")),
+                                        url=str(_claim.get("request", {}).get("url") or "")[:110])
                 _fp = _finding.from_confirm(
                     _out, round_no=state.execution_round,
                     target_fp=str(getattr(state.planner, "target_fp", "") or ""),
@@ -1186,20 +1732,297 @@ class ExecutorMixin:
             except Exception:  # noqa: BLE001
                 continue
 
+        # ── 源码包审计（确定性）：本轮拿到 .zip 就补一次 source_audit ──
+        try:
+            await self._source_audit_once(state, results)
+        except Exception as _e_sa:  # noqa: BLE001
+            logger.warning("source_audit_hook_failed", error=str(_e_sa)[:120])
+
         # ── 链自动推进（P0）：已有会话时，把链上"文件读取/上传"下一步排成任务 ──
         await self._auto_advance_chain(state, results)
         try:
             _sess = str(getattr(self, "_auth_session", "") or "")
             if _sess:
                 await self._post_auth_probe(state, results, _sess)
+                await _replay_auth_surface(self, state, results, _sess)
         except Exception as _e_pa:  # noqa: BLE001
             logger.warning("post_auth_hook_failed", error=str(_e_pa)[:120])
+        try:
+            self._ingest_gadget_scan(state, results)
+        except Exception as _e_gs:  # noqa: BLE001
+            logger.warning("gadget_scan_ingest_failed", error=str(_e_gs)[:120])
+        try:
+            self._ingest_code_audit(state, results)
+        except Exception as _e_ca:  # noqa: BLE001
+            logger.warning("code_audit_ingest_failed", error=str(_e_ca)[:120])
         try:
             self._ingest_confirm_findings(state, results)
         except Exception as _e_ing:  # noqa: BLE001
             logger.warning("confirm_ingest_failed", error=str(_e_ing)[:120])
+        try:
+            _note_jwt_tokens(getattr(state, "planner", None), results,
+                             int(getattr(state, "execution_round", 0) or 0))
+        except Exception as _e_jwt:  # noqa: BLE001
+            logger.warning("jwt_token_ingest_failed", error=str(_e_jwt)[:120])
 
         return state
+
+    def _ingest_code_audit(self, state, results) -> None:
+        """把 root 直接执行的 code_audit_scan 结果并入 planner 与 handoffs。"""
+        for r in results or []:
+            try:
+                t = r.get("task") or {}
+                if str(t.get("tool") or "") != "code_audit_scan":
+                    continue
+                out = r.get("output")
+                if not isinstance(out, dict):
+                    continue
+                planner = getattr(state, "planner", None)
+                if planner is None:
+                    continue
+                cands = [c for c in (out.get("candidates") or []) if isinstance(c, dict)]
+                planner.code_audit_scan = {
+                    "ok": bool(out.get("ok")),
+                    "root": str(out.get("root") or ""),
+                    "language": str(out.get("language") or ""),
+                    "php_files": int(out.get("php_files") or 0),
+                    "python_files": int(out.get("python_files") or 0),
+                    "total": int(out.get("total") or 0),
+                    "candidates": cands[:20],
+                }
+                try:
+                    from ..subagents import handoffs as _ho
+                    added = 0
+                    for c in cands[:12]:
+                        if not (c.get("vuln_class") or c.get("to")):
+                            continue
+                        _ho.add(planner, from_agent="root", vuln_class=str(c.get("vuln_class") or ""),
+                                to=str(c.get("to") or ""), file=str(c.get("file") or ""),
+                                line=int(c.get("line") or 0), sink=str(c.get("sink") or ""),
+                                source="code_audit", evidence=str(c.get("evidence") or ""),
+                                confidence="medium")
+                        added += 1
+                    logger.info("code_audit_ingested", total=int(out.get("total") or 0),
+                                kept=len(cands), handoffs=added)
+                except Exception as _eh:  # noqa: BLE001
+                    logger.warning("code_audit_handoff_failed", error=str(_eh)[:120])
+            except Exception as e:  # noqa: BLE001
+                logger.warning("code_audit_ingest_failed", error=str(e)[:120])
+
+    def _ingest_gadget_scan(self, state, results) -> None:
+        """把 gadget_scan 的候选并入 planner，供 DeserAgent 下一轮取用。"""
+        for r in results or []:
+            try:
+                t = r.get("task") or {}
+                if str(t.get("tool") or "") != "gadget_scan":
+                    continue
+                out = r.get("output")
+                if not isinstance(out, dict) or not out.get("ok"):
+                    continue
+                planner = getattr(state, "planner", None)
+                if planner is None:
+                    continue
+                cands = list(out.get("candidates") or [])[:20]
+                planner.gadget_scan = {
+                    "root": str(out.get("root") or ""),
+                    "php_files": int(out.get("php_files") or 0),
+                    "java_files": int(out.get("java_files") or 0),
+                    "language": str(out.get("language") or "php"),
+                    "deps": dict(out.get("deps") or {}),
+                    "total": int(out.get("total") or 0),
+                    "candidates": cands,
+                }
+                logger.info("gadget_scan_ingested", root=str(out.get("root") or "")[:90],
+                            total=out.get("total"), kept=len(cands),
+                            language=str(out.get("language") or "php"))
+            except Exception as e:  # noqa: BLE001
+                logger.warning("gadget_scan_ingest_failed", error=str(e)[:120])
+
+    async def _source_audit_once(self, state, results: list) -> None:
+        """本轮出现 .zip 下载后，直接跑一次源码审计并把结果并入 results。
+
+        2026-12-09 实测：http_request 下载的 zip 不会落成 %TEMP% 里可 glob 的文件，
+        execute_shell 的 curl 又常超时 → 原来的"扫描临时目录"必然 no zip。
+        改为：从本轮任务参数里取 zip URL（超时也算，文件可能已落盘），审计代码自己拉。
+
+        2026-12-10 修正：不再"扫 %TEMP% 最近 zip"兜底——那会把上一个目标的源码
+        当成当前目标审计（flow-n23641g 复用了 flow-n23641e 的 www_src），并且让
+        单测因为机器上残留 zip 而多一次 meta 调用（test_flow_control /
+        test_route_ledger 4 个用例红）。口径改为"只认本轮任务里出现的 zip URL"。
+        """
+        if getattr(self, "_source_audited", False):
+            return
+        _zip_url = ""
+        for r in results or []:
+            t = r.get("task") or {}
+            tool = str(t.get("tool") or "")
+            args = t.get("arguments") or {}
+            _blob = (f"{args.get('url') or ''} {args.get('command') or ''} "
+                     f"{args.get('code') or ''}")
+            if ".zip" not in _blob.lower():
+                continue
+            import re as _re
+            m = _re.search(r"https?://[^\s'\"<>]+?\.zip", _blob)
+            if m:
+                _zip_url = m.group(0)
+                break
+        if not _zip_url:
+            return
+        self._source_audited = True
+        _name = (_zip_url.split("?")[0].rsplit("/", 1)[-1] or "src.zip")[-40:]
+        _zip_path = os.path.join(tempfile.gettempdir(), _name)
+        _head = (
+            "import os, json, time, tempfile, urllib.request\n"
+            f"url = {_zip_url!r}\n"
+            f"p = os.path.join(tempfile.gettempdir(), {_name!r})\n"
+            "fresh = False\n"
+            "try:\n"
+            "    urllib.request.urlretrieve(url, p)\n"
+            "    fresh = True\n"
+            "except Exception:\n"
+            "    try:\n"
+            "        fresh = (time.time() - os.path.getmtime(p)) < 900\n"
+            "    except Exception:\n"
+            "        fresh = False\n"
+            "if not fresh:\n"
+            "    raise RuntimeError('zip-not-fresh')\n"
+            "r = source_audit(p)\n"
+        )
+        _desc = "源码包审计：下载 zip → source_audit 提取 sink/gadget/未鉴权入口"
+        code = (
+            _head
+            + "print(json.dumps({'version': r.get('version'), 'sink_counts': r.get('sink_counts'), "
+            "'sinks': [str(x)[:70] for x in (r.get('sinks') or [])][:12], "
+            "'deser': [{'file': d.get('file'), 'line': d.get('line'), 'controller': d.get('controller'), "
+            "'writes': d.get('writes'), 'triggers': d.get('triggers'), 'snippet': str(d.get('snippet'))[:100]} "
+            "for d in (r.get('deser') or [])][:4], "
+            "'actions': [{'method': str(x.get('method') or 'GET').upper(), 'path': str(x.get('path') or ''), "
+            "'auth': bool(x.get('auth'))} for x in (r.get('actions') or [])][:40], "
+            "'unauth_actions': [((str(x.get('method') or 'GET').upper() + ' ' + str(x.get('path') or x.get('url') or '')) if isinstance(x, dict) else str(x))[:90] for x in (r.get('actions') or []) if not (isinstance(x, dict) and x.get('auth'))][:10], "
+            "'gadgets': [str(x)[:90] for x in (r.get('gadgets') or [])][:8], "
+            "'route_lines': [str(x)[:80] for x in (r.get('route_lines') or [])][:8]}, ensure_ascii=False))\n"
+        )
+        task = {"tool": "execute_python", "session": "src",
+                "desc": _desc,
+                "arguments": {"code": code, "timeout": 120}}
+        try:
+            result = await asyncio.wait_for(self.meta_executor.execute(task), timeout=150)
+        except Exception as exc:  # noqa: BLE001
+            result = {"success": False, "error": str(exc)[:120]}
+        result["task"] = task
+        result["modality"] = "stateless"
+        results.append(result)
+        logger.info("source_audit_ran", ok=bool(result.get("success")))
+        try:
+            _raw = result.get("output")
+            _txt = ""
+            if isinstance(_raw, dict):
+                _txt = str(_raw.get("stdout") or _raw.get("output") or _raw.get("result") or "")
+                if not (_raw.get("version") or _raw.get("sinks")):
+                    _raw = None
+            elif isinstance(_raw, str):
+                _txt = _raw
+                _raw = None
+            _data = _raw if isinstance(_raw, dict) else None
+            if _data is None and _txt:
+                import json as _json
+                _i = _txt.find("{")
+                _data = _json.loads(_txt[_i:]) if _i >= 0 else None
+            if isinstance(_data, dict) and _data.get("ok", True):
+                state.planner.source_audit = {
+                    "target": _zip_path,
+                    "version": _data.get("version"),
+                    "unauth_actions": _data.get("unauth_actions") or [],
+                    "actions": _data.get("actions") or [],
+                    "sinks": _data.get("sinks") or [],
+                    "deser": _data.get("deser") or [],
+                    "sink_counts": _data.get("sink_counts") or {},
+                    "gadgets": _data.get("gadgets") or [],
+                    "route_lines": _data.get("route_lines") or [],
+                    "php_files": _data.get("php_files"),
+                }
+                logger.info("source_audit_facts", version=str(_data.get("version"))[:40],
+                            unauth=len(_data.get("unauth_actions") or []),
+                            sinks=len(_data.get("sinks") or []))
+
+                # 建树：把审计清单落成覆盖账本（tree.json），供 planner 读
+                try:
+                    from .. import tree as _tree_mod
+                    _tree = _tree_mod.build_tree(state, _data)
+                    _sid_e = str((state.get("session_id") if isinstance(state, dict)
+                                  else getattr(state, "session_id", ""))
+                                 or getattr(self, "session_id", "") or "default")
+                    _tree_mod.save(_sid_e, _tree)
+                    logger.info("tree_built", entries=len(_tree.get("entries") or []),
+                                sinks=len(_tree.get("sinks") or []),
+                                version=_tree.get("version"))
+                except Exception as _et:  # noqa: BLE001
+                    logger.warning("tree_built_failed", error=str(_et)[:140])
+
+                # 未鉴权入口确定性复放：审计一结束就把这些 GET 打一遍（最多 4 个），
+                # 不等 planner 下一轮想起；结果并入本轮 results，供凭据收割。
+                import re as _re_u
+                from urllib.parse import urljoin as _uj, urlparse as _up_u
+                _m_u = _re_u.search(r"https?://[^\s'\"<>)\]]+", str(state.current_goal or ""))
+                _org = ""
+                if _m_u:
+                    _u0 = _up_u(_m_u.group(0).rstrip(".,;)"))
+                    _org = f"{_u0.scheme}://{_u0.netloc}"
+                _forced = 0
+                for _act in (_data.get("unauth_actions") or [])[:6]:
+                    _method, _path = "GET", ""
+                    if isinstance(_act, dict):
+                        _method = str(_act.get("method") or "GET").upper()
+                        _path = str(_act.get("path") or _act.get("url") or "")
+                    else:
+                        _at = str(_act).strip()
+                        if _at.startswith("{"):  # dict-repr（source_audit 序列化格式）
+                            _mm = _re_u.search(r"'method':\s*'([A-Za-z]+)'", _at)
+                            _mp = _re_u.search(r"'path':\s*'([^']+)'", _at) or _re_u.search(r"'url':\s*'([^']+)'", _at)
+                            if _mm and _mp:
+                                _method, _path = _mm.group(1).upper(), _mp.group(1)
+                        else:
+                            _mt = _re_u.match(r"^\s*(GET|POST)\s+(\S+)", _at)
+                            if _mt:
+                                _method, _path = _mt.group(1), _mt.group(2)
+                    _path = _path.strip().strip("'\"")
+                    if not _path.startswith("/"):
+                        continue
+                    _url = _uj(_org + "/", _path.lstrip("/")) if _org else _path
+                    _args_u: dict = {"method": _method, "url": _url, "session": "anon"}
+                    if _method == "POST":
+                        _args_u["json_body"] = {}
+                    try:
+                        _r = await self.meta_executor.execute({
+                            "tool": "http_request",
+                            "arguments": _args_u,
+                            "description": f"源码未鉴权入口复放 {_method} {_path}（source_audit 确定性）",
+                        })
+                    except Exception as _eu:  # noqa: BLE001
+                        logger.warning("unauth_force_failed", url=_url, error=str(_eu)[:120])
+                        continue
+                    if isinstance(_r, dict):
+                        _r.setdefault("task", {"tool": "http_request", "arguments": dict(_args_u)})
+                        results.append(_r)
+                        _forced += 1
+                if _forced:
+                    logger.info("unauth_forced", count=_forced)
+                    # 复放结果在波次循环之后产生，收割/登录不会自动跟上：这里补一条闭环，
+                    # 否则 /api/users 这类泄露口令的复放只算"打过一次"，等不到登录。
+                    try:
+                        _h_added = _harvest_credentials(results, state.planner)
+                        if _h_added:
+                            logger.info("cred_leak_recorded", added=_h_added,
+                                        total=len(state.planner.leaked_creds),
+                                        source="unauth_replay")
+                            _h_login = await self._login_with_leaked_creds(state)
+                            if _h_login:
+                                results.append(_h_login)
+                                self._ingest_confirm_findings(state, results)
+                    except Exception as _eh:  # noqa: BLE001
+                        logger.warning("unauth_replay_harvest_failed", error=str(_eh)[:120])
+        except Exception as _e_saf:  # noqa: BLE001
+            logger.warning("source_audit_facts_failed", error=str(_e_saf)[:120])
 
     async def _auto_advance_chain(self, state, results: Optional[List[Dict[str, Any]]] = None) -> None:
         """拿到认证会话后，按链的 blocked_at/next 生成确定性任务（Layer 2a）。
@@ -1282,6 +2105,19 @@ class ExecutorMixin:
                 out = r.get("output")
                 if not isinstance(out, dict):
                     continue
+                _note_store_health(getattr(state, "planner", None), tool, out)
+                try:
+                    from .. import chain as _chain_mod
+                    _args = dict(t.get("arguments") or {})
+                    _v = str(out.get("verdict") or ("hit" if out.get("ok") else "error"))
+                    _chain_mod.note_trial(
+                        getattr(state, "planner", None),
+                        url=str(_args.get("url") or ""),
+                        param=str(_args.get("param") or ""),
+                        value=str(_args.get("value") or ""),
+                        verdict=_v)
+                except Exception:  # noqa: BLE001
+                    pass
                 _payload = dict(out)
                 if "ok" not in _payload:
                     _payload["ok"] = str(_payload.get("verdict") or "").lower() not in (
@@ -1303,6 +2139,14 @@ class ExecutorMixin:
                     f = self._adjudicate_finding_sync(
                         state, f, tool, dict(t.get("arguments") or {}), out)
                 self._record_finding(state, f)
+                if str(getattr(f, "status", "") or "").upper() == "CONFIRMED" \
+                        and str(t.get("source") or "") == "subagent":
+                    try:
+                        from ..subagents import stats as _sub_stats
+                        _sub_stats.bump(getattr(state, "planner", None),
+                                        str(t.get("agent") or ""), "confirmed")
+                    except Exception:  # noqa: BLE001
+                        pass
             except Exception as e:  # noqa: BLE001
                 logger.warning("confirm_finding_ingest_failed", error=str(e)[:120])
 
@@ -1324,7 +2168,7 @@ class ExecutorMixin:
         return f
 
     async def _post_auth_probe(self, state, results, session: str) -> None:
-        """凭据命中后的确定性探测：对后台枚举到的下载/读取动作试 confirm_file_read（有界）。"""
+        # 凭据命中后的确定性探测：从 surface 动作推导读取点并试一次 confirm_file_read。
         planner = getattr(state, "planner", None)
         if planner is None or not session:
             return
@@ -1332,55 +2176,85 @@ class ExecutorMixin:
             return
         try:
             planner._post_auth_probed = True
-        except Exception:  # noqa: BLE001
+        except Exception:
             pass
-        blob = json.dumps(results or [], ensure_ascii=False, default=str)
-        probes = []
-        for m in re.finditer(
-                r"(/admin\.php\?m=[\w=&%\-]*?f=(?:downloadtheme|download|read|export)[\w=&%\-]*)",
-                blob):
-            u = m.group(1)
-            if u not in probes:
-                probes.append(u)
-        prod = ""
-        tb = getattr(planner, "target_brief", None)
-        if isinstance(tb, dict):
-            prod = str((tb.get("profile") or {}).get("product") or "")
-        low = (prod + blob).lower()
-        if not probes and ("蝉知" in (prod + blob) or "chanzhi" in low):
-            probes.append("/admin.php?m=ui&f=downloadtheme")
-        probes = probes[:1]
-        _raw = (str(getattr(planner, "target", "") or "")
-                or str(getattr(state, "current_goal", "") or ""))
-        origin = _origin_of(_raw)
-        if not origin:
-            for _m in re.finditer(r"https?://[^\s，。；、]+", _raw):
-                origin = _origin_of(_m.group(0))
-                if origin:
-                    break
-        if not probes or not origin:
-            logger.info("post_auth_probe_skip", probes=len(probes), origin=bool(origin),
-                        prod=prod[:40])
-            return
-        logger.info("post_auth_probe_start", probes=probes[:1], origin=origin)
+        # 登录后回放：登录前 401/403 的接口，换会话再打一次（只按状态变化判定）
+        try:
+            _st_map = dict(getattr(planner, "http_status_map", None) or {})
+            _ex0 = getattr(self, "meta_executor", None)
+            _replayed = 0
+            if _ex0 is not None and _st_map and session:
+                for _u, _st in list(_st_map.items()):
+                    if _st not in (401, 403) or _replayed >= 8:
+                        continue
+                    _replayed += 1
+                    try:
+                        _r = await asyncio.wait_for(
+                            _ex0.execute({"tool": "http_request",
+                                          "arguments": {"url": _u, "method": "GET", "session": session}}),
+                            timeout=25)
+                    except Exception as _e_replay:  # noqa: BLE001
+                        logger.info("post_auth_replay_failed", url=_u[:120], error=str(_e_replay)[:80])
+                        continue
+                    _o_r = _r.get("output") if isinstance(_r, dict) and isinstance(_r.get("output"), dict) else _r
+                    _code = _http_status(_o_r) or None
+                    logger.info("post_auth_replay", url=_u[:120], before=_st, after=_code)
+                    if _code == 200:
+                        planner.auth_session = {**(getattr(planner, "auth_session", None) or {}),
+                                                "session": session, "verified": True}
+                        break
+        except Exception as _e_rep:  # noqa: BLE001
+            logger.warning("post_auth_replay_error", error=str(_e_rep)[:120])
+        from .. import chain as _chain
+        goal = str(getattr(state, "current_goal", "") or "")
+        values = _chain.probe_values(goal)
+        actions = [a for a in _chain.surface_actions(planner) if a.get("kind") == "read"]
+        if not actions:
+            # 树里有审计出的入口时用它兜底（surface 在软 404 目标上常为空）
+            try:
+                from .. import tree as _tree_mod
+                _sid = str(getattr(state, "session_id", "") or "default")
+                _tr = _tree_mod.load(_sid) or _tree_mod.load("default")
+                _org_ = _origin_of(goal) or str(getattr(planner, "target", "") or "")
+                for _e in (_tr or {}).get("entries") or []:
+                    if not isinstance(_e, dict):
+                        continue
+                    if str(_e.get("method") or "GET").upper() != "GET":
+                        continue
+                    _p = str(_e.get("path") or "")
+                    if not _p:
+                        continue
+                    _u = _p if _p.lower().startswith("http") else (
+                        _org_.rstrip("/") + _p if _org_ else _p)
+                    actions.append({"kind": "read", "url": _u,
+                                    "params": [p for p in (_e.get("params") or []) if p]})
+            except Exception:  # noqa: BLE001
+                pass
         ex = getattr(self, "meta_executor", None)
-        if ex is None:
+        if ex is None or not actions:
+            logger.info("post_auth_probe_skip", actions=len(actions), has_executor=ex is not None)
             return
+        origin = _origin_of(goal) or str(getattr(planner, "target", "") or "")
         sent = 0
-        for path in probes:
-            for param in ("theme", "file"):
+        for a in actions[:2]:
+            url = str(a.get("url") or "")
+            if not url:
+                continue
+            if not url.lower().startswith("http") and origin and url.startswith("/"):
+                url = origin.rstrip("/") + url
+            params = [p for p in (a.get("params") or []) if p][:2] or ["file"]
+            for param in params:
                 if sent >= 2:
                     return
                 sent += 1
-                url = path if path.startswith("http") else origin.rstrip("/") + path
                 try:
                     out = await asyncio.wait_for(
                         ex.execute({"tool": "confirm_file_read",
                                     "arguments": {"url": url, "param": param,
-                                                  "value": "/flag", "session": session,
+                                                  "value": values[0], "session": session,
                                                   "method": "GET"}}),
                         timeout=60)
-                except Exception as e:  # noqa: BLE001
+                except Exception as e:
                     logger.warning("post_auth_probe_error", error=str(e)[:120])
                     continue
                 data = out.get("output") if isinstance(out, dict) else out
@@ -1388,93 +2262,7 @@ class ExecutorMixin:
                 results.append({"task": {"tool": "confirm_file_read",
                                          "description": "凭据命中后确定性探测（服务端自动）",
                                          "arguments": {"url": url, "param": param,
-                                                       "value": "/flag", "session": session}},
-                                "success": ok, "output": data,
-                                "modality": "http", "auto_followup": True})
-                verdict = str((data or {}).get("verdict") or "") if isinstance(data, dict) else ""
-                logger.info("post_auth_probe_exec", url=url[:100], param=param, verdict=verdict[:24])
-
-    def _adjudicate_finding_sync(self, state, f, tool: str, args: dict, out: dict):
-        """确定性裁决：证据卡 + 门禁（LLM 红蓝投票由 reflector/复核路径补充）。"""
-        try:
-            from .. import evidence as _ev
-            f.evidence = _ev.build(out, {"tool": tool, "arguments": args},
-                                   round_no=int(getattr(state, "execution_round", 0) or 0))
-        except Exception:  # noqa: BLE001
-            pass
-        try:
-            from .. import finding as _F
-            _F.apply_gate(f)
-        except Exception:  # noqa: BLE001
-            pass
-        return f
-
-    async def _post_auth_probe(self, state, results, session: str) -> None:
-        """凭据命中后的确定性探测：对后台枚举到的下载/读取动作试 confirm_file_read（有界）。"""
-        planner = getattr(state, "planner", None)
-        if planner is None or not session:
-            return
-        if getattr(planner, "_post_auth_probed", False):
-            return
-        try:
-            planner._post_auth_probed = True
-        except Exception:  # noqa: BLE001
-            pass
-        blob = json.dumps(results or [], ensure_ascii=False, default=str)
-        probes = []
-        for m in re.finditer(
-                r"(/admin\.php\?m=[\w=&%\-]*?f=(?:downloadtheme|download|read|export)[\w=&%\-]*)",
-                blob):
-            u = m.group(1)
-            if u not in probes:
-                probes.append(u)
-        prod = ""
-        tb = getattr(planner, "target_brief", None)
-        if isinstance(tb, dict):
-            prod = str((tb.get("profile") or {}).get("product") or "")
-        low = (prod + blob).lower()
-        if not probes and ("蝉知" in (prod + blob) or "chanzhi" in low):
-            probes.append("/admin.php?m=ui&f=downloadtheme")
-        probes = probes[:1]
-        _raw = (str(getattr(planner, "target", "") or "")
-                or str(getattr(state, "current_goal", "") or ""))
-        origin = _origin_of(_raw)
-        if not origin:
-            for _m in re.finditer(r"https?://[^\s，。；、]+", _raw):
-                origin = _origin_of(_m.group(0))
-                if origin:
-                    break
-        if not probes or not origin:
-            logger.info("post_auth_probe_skip", probes=len(probes), origin=bool(origin),
-                        prod=prod[:40])
-            return
-        logger.info("post_auth_probe_start", probes=probes[:1], origin=origin)
-        ex = getattr(self, "meta_executor", None)
-        if ex is None:
-            return
-        sent = 0
-        for path in probes:
-            for param in ("theme", "file"):
-                if sent >= 2:
-                    return
-                sent += 1
-                url = path if path.startswith("http") else origin.rstrip("/") + path
-                try:
-                    out = await asyncio.wait_for(
-                        ex.execute({"tool": "confirm_file_read",
-                                    "arguments": {"url": url, "param": param,
-                                                  "value": "/flag", "session": session,
-                                                  "method": "GET"}}),
-                        timeout=60)
-                except Exception as e:  # noqa: BLE001
-                    logger.warning("post_auth_probe_error", error=str(e)[:120])
-                    continue
-                data = out.get("output") if isinstance(out, dict) else out
-                ok = bool((out or {}).get("ok", True)) if isinstance(out, dict) else True
-                results.append({"task": {"tool": "confirm_file_read",
-                                         "description": "凭据命中后确定性探测（服务端自动）",
-                                         "arguments": {"url": url, "param": param,
-                                                       "value": "/flag", "session": session}},
+                                                       "value": values[0], "session": session}},
                                 "success": ok, "output": data,
                                 "modality": "http", "auto_followup": True})
                 verdict = str((data or {}).get("verdict") or "") if isinstance(data, dict) else ""
@@ -1528,6 +2316,68 @@ class ExecutorMixin:
                 logger.warning("llm_refute_failed", error=str(_e_lr)[:160])
         return _finding.apply_bundle(fp)
 
+    async def _dvm_probe(self, task, out):
+        # DVM 独立复核：按证据 URL 重放一次，独立判定 accept/refute/unknown（≤20s）。
+        try:
+            from .. import verifier as _ver
+        except Exception:  # noqa: BLE001
+            return None
+        args = dict((task or {}).get("arguments") or {})
+        url = str(args.get("url") or "")
+        if not url:
+            _ev = (out or {}).get("evidence") if isinstance(out, dict) else None
+            if isinstance(_ev, dict):
+                url = str((_ev.get("request") or {}).get("url") or _ev.get("url") or "")
+        if not url:
+            return None
+        ex = getattr(self, "meta_executor", None)
+        if ex is None:
+            return None
+        payload = {"tool": "http_request",
+                   "arguments": {"url": url,
+                                 "method": str(args.get("method") or "GET"),
+                                 "session": str(args.get("session") or ""),
+                                 "headers": dict(args.get("headers") or {})}}
+        try:
+            resp = await asyncio.wait_for(ex.execute(payload), timeout=20)
+        except Exception as e:  # noqa: BLE001
+            return {"verdict": "unknown", "reasons": ["DVM 重放失败：" + str(e)[:80]],
+                    "request": {"url": url}}
+        data = resp.get("output") if isinstance(resp, dict) else resp
+        if isinstance(data, str):
+            try:
+                data = json.loads(data)
+            except Exception:  # noqa: BLE001
+                data = {"text": data}
+        if not isinstance(data, dict):
+            data = {}
+        try:
+            claim = _ver.verify_claim(str((out or {}).get("vuln_type") or ""),
+                                      {"url": url}, data)
+        except Exception as e:  # noqa: BLE001
+            return {"verdict": "unknown", "reasons": ["DVM 判定异常：" + str(e)[:80]],
+                    "request": {"url": url}}
+        if not isinstance(claim, dict):
+            claim = {"verdict": "unknown", "reasons": []}
+        claim.setdefault("request", {"url": url})
+        claim.setdefault("response", {"status": data.get("status"),
+                                      "excerpt": str(data.get("text") or "")[:400]})
+        try:
+            if not claim.get("evidence"):
+                claim["evidence"] = _ver.evidence_of(
+                    claim.get("request") or {"url": url},
+                    claim.get("response") or {})
+        except Exception:  # noqa: BLE001
+            pass
+        # 目标在确证之后被写坏/下线时，5xx 不能当作“证伪”：原结论是在 200 基线上取的，
+        # 现在重放拿到 500 只说明环境已变化（flow-n29314b 实测：重复写入把表写坏 → DVM 误判 REFUTED）。
+        _st = data.get("status")
+        if str(claim.get("verdict") or "") == "refute" and isinstance(_st, int) and _st >= 500:
+            claim["verdict"] = "unknown"
+            claim["reasons"] = list(claim.get("reasons") or []) + [
+                "目标当前返回 %d，基线已变化，不能据此证伪" % _st]
+        return claim
+
     def _record_finding(self, state, fp) -> None:
         """入账 finding；同 id 的弱结论被强结论覆盖（避免先 L3 后 L1 被丢弃）。"""
         from .. import finding as _finding
@@ -1536,6 +2386,24 @@ class ExecutorMixin:
         rank = {_finding.STATUS_CONFIRMED: 0, _finding.STATUS_SURVIVED: 1,
                 _finding.STATUS_CANDIDATE: 2, _finding.STATUS_REFUTED: 3}
         items = state.planner.findings
+        # P6 起 findings 可能是 {id: dict}（子代理入账用 dict），必须两种形态都支持；
+        # 之前按 list 遍历 dict 会把 key 当 dict 调 .get → 'str' object has no attribute 'get'。
+        if isinstance(items, dict):
+            cur = items.get(fp.id)
+            if cur is None:
+                items[fp.id] = fp.to_dict()
+                logger.info("finding_recorded", fid=fp.id, verdict=fp.status,
+                            confidence=fp.confidence, status=fp.status,
+                            vuln_type=fp.vuln_type)
+                return
+            old_rank = rank.get(str((cur or {}).get("status") or ""), 9)
+            new_rank = rank.get(fp.status, 9)
+            if new_rank < old_rank or (new_rank == old_rank and
+                                       fp.confidence < str((cur or {}).get("confidence") or "L4")):
+                items[fp.id] = fp.to_dict()
+                logger.info("finding_upgraded", fid=fp.id, status=fp.status,
+                            confidence=fp.confidence)
+            return
         for i, cur in enumerate(items):
             if str((cur or {}).get("id") or "") != fp.id:
                 continue
@@ -1550,6 +2418,116 @@ class ExecutorMixin:
         items.append(fp.to_dict())
         logger.info("finding_recorded", fid=fp.id, verdict=fp.status,
                     confidence=fp.confidence, status=fp.status, vuln_type=fp.vuln_type)
+
+    async def _login_with_leaked_creds(self, state) -> Dict[str, Any]:
+        """拿到泄露口令后，本轮就按 JSON/表单约定登录一次；成功即确证会话。
+
+        2026-12-09 实测 28040：/api/users 泄露账号口令，但 planner 把它当"事实"等下一轮
+        规划 → 轮次耗尽；登录应在拿到口令的同一轮确定性发生。
+        """
+        planner = state.planner
+        creds = [c for c in (getattr(planner, "leaked_creds", None) or []) if isinstance(c, dict)]
+        if not creds:
+            return {}
+        ex = getattr(self, "meta_executor", None)
+        if ex is None or not callable(getattr(ex, "execute", None)):
+            return {}
+        base = _origin_of(str(state.current_goal or "")) or _origin_of(str(getattr(planner, "surface", {}).get("target") or ""))
+        if not base:
+            return {}
+        eps: list = []
+        sa = getattr(planner, "source_audit", None) or {}
+        for a in (sa.get("unauth_actions") or sa.get("actions") or []):
+            if isinstance(a, dict):
+                path = str(a.get("path") or a.get("url") or "")
+                if "login" in path.lower():
+                    eps.append(path)
+        for f in (getattr(planner, "surface", {}) or {}).get("forms") or []:
+            if isinstance(f, dict) and "login" in str(f.get("action") or "").lower():
+                eps.append(str(f.get("action")))
+        for guess in ("/api/login", "/admin/login", "/login"):
+            if guess not in eps:
+                eps.append(guess)
+        seen = set()
+        urls = []
+        for e in eps:
+            u = e if e.startswith("http") else base.rstrip("/") + "/" + e.lstrip("/")
+            if u not in seen:
+                seen.add(u)
+                urls.append(u)
+        pending: Dict[str, Any] = {}
+        for url in urls[:4]:
+            json_mode = "/api/" in url
+            for c in creds[:3]:
+                body = {"username": str(c.get("username") or ""),
+                        "password": str(c.get("password") or "")}
+                _args = {"method": "POST", "url": url, "session": "auth", "follow": False}
+                if json_mode:
+                    _args["json_body"] = body
+                else:
+                    _args["data"] = body
+                try:
+                    r = await asyncio.wait_for(
+                        ex.execute({"tool": "http_request", "arguments": _args,
+                                    "description": f"泄露口令确定性登录 {url}"}),
+                        timeout=25)
+                except Exception as _e_lg:  # noqa: BLE001
+                    logger.info("cred_login_attempt_failed", url=url[:120],
+                                error=str(_e_lg)[:100])
+                    continue
+                # meta_executor 返回 {success, tool, output: <工具原始输出>}，先剥一层
+                _out = r.get("output") if isinstance(r, dict) else r
+                txt = str(_http_text(_out) or "")[:4000]
+                st = _http_status(_out)
+                loc = str(_http_headers(_out).get("location") or "")
+                ok = ("登陆成功" in txt or "登录成功" in txt or '"code":200' in txt.replace(" ", "")
+                      or (st in (301, 302) and loc and "login" not in loc.lower()))
+                if not ok:
+                    continue
+                # 登录响应"成功"不等于会话可用：25421 实测登录 200 后同 session 访问
+                # 后台仍是 302（Cookie 串台/服务端未落用户态）。这里用匿名差分回访一次，
+                # 未通过就换下一个候选，最后再退回"未经验证"的登录，不让错误会话占住 auth。
+                verified = await self._verify_auth_session(
+                    "auth", url, loc, getattr(planner, "surface", None))
+                if not verified:
+                    logger.info("cred_login_unverified", url=url[:120], status=st)
+                    pending = pending or {"url": url, "status": st, "text": txt,
+                                          "user": str(c.get("username") or "")}
+                    continue
+                planner.auth_session = "auth"
+                self._auth_session = "auth"
+                logger.info("cred_login_success", url=url, user=str(c.get("username"))[:40])
+                try:
+                    state.planner.creds_verified = True
+                except Exception:  # noqa: BLE001
+                    pass
+                if hasattr(self, "_post_auth_probe"):
+                    try:
+                        await self._post_auth_probe(state, [], "auth")
+                    except Exception as _epp:  # noqa: BLE001
+                        logger.warning("post_auth_probe_after_cred_login_failed", error=str(_epp)[:120])
+                return {"tool": "http_request", "success": True, "modality": "stateless",
+                        "elapsed_ms": 0, "url": url,
+                        "task": {"tool": "http_request", "arguments": {"method": "POST", "url": url},
+                                 "description": "泄露口令确定性登录"},
+                        "output": {"status": st, "body": txt[:400],
+                                   "note": "cred_login_success"}}
+        if pending:
+            # 所有候选的登录响应都成功、但没有一个通过匿名差分回访：仍保留会话供后续
+            # 尝试（可能只是回访目标选得不对），只是不标记 creds_verified。
+            planner.auth_session = "auth"
+            self._auth_session = "auth"
+            logger.info("cred_login_success_unverified", url=str(pending.get("url"))[:120],
+                        user=str(pending.get("user"))[:40])
+            return {"tool": "http_request", "success": True, "modality": "stateless",
+                    "elapsed_ms": 0, "url": pending.get("url"),
+                    "task": {"tool": "http_request",
+                             "arguments": {"method": "POST", "url": pending.get("url")},
+                             "description": "泄露口令确定性登录（未验证）"},
+                    "output": {"status": pending.get("status"),
+                               "body": str(pending.get("text") or "")[:400],
+                               "note": "cred_login_unverified"}}
+        return {}
 
     async def _verify_auth_session(self, sess: str, login_url: str, location: str = "",
                                    surface: Any = None) -> bool:
@@ -1647,3 +2625,68 @@ class ExecutorMixin:
             else:
                 independent.append(task)
         return independent + dependent
+
+
+# ── 登录态回放（2026-12-08）：凭据命中/会话建立后，把已发现的端点用新会话
+# 再打一遍，避免"未登录探测→看到登录页→判入口不存在"的漏判。
+def _pick_replay_urls(endpoint_facts, limit: int = 6):
+    """从 endpoint facts 中挑出可回放的 URL（去重、只留 http(s)）。"""
+    urls = []
+    for f in (endpoint_facts or []):
+        try:
+            v = f.get("value") if isinstance(f, dict) else getattr(f, "value", None)
+        except Exception:  # noqa: BLE001
+            v = None
+        if not isinstance(v, dict):
+            continue
+        u = str(v.get("url") or "").strip()
+        if not u.startswith(("http://", "https://")):
+            continue
+        if u in urls:
+            continue
+        urls.append(u)
+        if len(urls) >= limit:
+            break
+    return urls
+
+
+async def _replay_auth_surface(executor, state, results, session: str) -> None:
+    """带会话回放 endpoint（有界）：结果入账并补事件，下一轮 planner 可见。"""
+    try:
+        from .. import caido_facts as _cf
+        _store = _cf.for_session()
+        eps = [f for f in _store.all() if getattr(f, "type", "") == _cf.T_ENDPOINT]
+        urls = _pick_replay_urls(eps)
+        if not urls:
+            return
+        ex = getattr(executor, "meta_executor", None)
+        if ex is None:
+            return
+        logger.info("auth_surface_replay_start", n=len(urls), session=session)
+        n = 0
+        for u in urls:
+            try:
+                r = await asyncio.wait_for(
+                    ex.execute({"tool": "http_request",
+                                "arguments": {"url": u, "method": "GET", "session": session}}),
+                    timeout=30)
+            except Exception:  # noqa: BLE001
+                continue
+            if not isinstance(r, dict):
+                continue
+            r["task"] = {"tool": "http_request", "arguments": {"url": u},
+                         "desc": "登录态回放"}
+            if isinstance(results, list):
+                results.append(r)
+            n += 1
+            try:
+                _fl = _cf.flow_from_result(r, r["task"])
+                if _fl is not None and _fl.status:
+                    _s = _cf.for_session()
+                    _s.ingest_flow(_fl)
+                    _s.save()
+            except Exception:  # noqa: BLE001
+                pass
+        logger.info("auth_surface_replay_done", ok=n, total=len(urls))
+    except Exception as e:  # noqa: BLE001
+        logger.info("auth_surface_replay_failed", error=str(e)[:120])

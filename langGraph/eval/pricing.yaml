@@ -1,0 +1,8 @@
+# 评测成本估算（只用于 scorecard 的相对比较，按项目实际账单改这里）
+#
+# 说明：tokens 由 run_eval 从服务端日志 llm_usage 行统计（按角色分类），
+# cache 是命中缓存的 token 数（通常比 input 便宜一个数量级）。
+currency: CNY
+input_per_million: 2.0
+output_per_million: 8.0
+cache_per_million: 0.5

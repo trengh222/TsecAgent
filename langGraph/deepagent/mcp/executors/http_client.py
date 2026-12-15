@@ -61,14 +61,21 @@ def _load_cookies(cli: Any, name: str) -> None:
         items = json.loads(path.read_text(encoding="utf-8"))
     except Exception:  # noqa: BLE001
         return
+    skipped = 0
     for it in items or []:
         try:
-            if it.get("domain"):
-                cli.cookies.set(it["name"], it["value"], domain=it["domain"], path=it.get("path") or "/")
-            else:
-                cli.cookies.set(it["name"], it["value"])
+            # 无 domain 的 Cookie 是所有主机通用的（httpx 会发给任意目标）。
+            # 2026-12-13 实测 25421：auth jar 里的全局 PHPSESSID 与目标登录新建的
+            # 域级 PHPSESSID 同时存在，请求头发两个同名 Cookie，PHP 取到旧的那个 →
+            # 登录成功但 /api/list 一直 302。这里直接不加载无域 Cookie，宁缺勿串。
+            if not it.get("domain"):
+                skipped += 1
+                continue
+            cli.cookies.set(it["name"], it["value"], domain=it["domain"], path=it.get("path") or "/")
         except Exception:  # noqa: BLE001
             continue
+    if skipped:
+        logger.info("cookie_skipped_no_domain", session=name, count=skipped)
 
 
 def _save_cookies(cli: Any, name: str) -> None:
@@ -77,7 +84,7 @@ def _save_cookies(cli: Any, name: str) -> None:
         if jar is None:
             return
         items = [{"name": c.name, "value": c.value, "domain": c.domain, "path": c.path}
-                 for c in jar]
+                 for c in jar if getattr(c, "domain", "")]
         _COOKIE_DIR.mkdir(parents=True, exist_ok=True)
         with _COOKIE_LOCK:
             _cookie_path(name).write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
@@ -130,6 +137,25 @@ def _normalize_text(value: Any) -> Any:
     if any(ord(ch) > 127 for ch in s):
         s = quote(s, safe=":/?#[]@!$&'()*+,;=%~-._")
     return s.replace(" ", "%20")
+
+
+def _normalize_param(value: Any) -> Any:
+    """query 参数只做全角/零宽规范化，不做百分号预编码。
+
+    ``httpx`` 自己会编码 params；若在这里先把空格换成 ``%20``，httpx 会把 ``%``
+    再编码成 ``%25``，服务端最终收到字面量 ``%20``。实测 2026-12-15 本机命令注入
+    靶场：``params={"host": "1 | type flag.txt"}`` 传成 ``1%20|%20type%20flag.txt``，
+    命令注入利用被误判失败。
+    """
+    if not isinstance(value, str):
+        return value
+    s = value.replace("\u200b", "").replace("\u200c", "").replace("\u200d", "").replace("\ufeff", "")
+    s = s.translate(_FULLWIDTH_TABLE)
+    try:
+        s = unicodedata.normalize("NFKC", s)
+    except Exception:  # noqa: BLE001
+        pass
+    return s
 
 
 def _ascii_header(value: Any) -> str:
@@ -417,7 +443,7 @@ class HttpClient:
         # `'ascii' codec can't encode characters in position 14-23` 让一轮任务白跑。
         url = _normalize_text(url)
         if isinstance(params, dict):
-            params = {_normalize_text(k): _normalize_text(v) for k, v in params.items()}
+            params = {_normalize_param(k): _normalize_param(v) for k, v in params.items()}
         _denied = _scope_denied(url)
         if _denied is not None:
             return _denied

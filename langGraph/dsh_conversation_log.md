@@ -1425,3 +1425,77 @@ decoy/anon 命中降 L2（仍可上报）；环境类 inconclusive 不否证；e
 - 教训：`poc` 字段历史上是字符串、`synthesizer` 却按 dict 读（`f.poc.get` 永远空）；
   新字段统一用显式类型并在门禁处兜底，避免再出现“字段存在但永远为空”。
 | 68 | 2026-12-07 | P0 推理地基 | 假设账本+状态卡+观测层；提示词 15.6k→14k；903 tests |
+
+## 69. 2026-12-08（三处实战修复：停止原因/登录态回放/报表入参）
+
+- 25092 实测暴露：登录成功后未回放登录态接口（`/api/update`、`/api/list` 调用 0 次）、
+  `stop=goal_achieved` 但无 artifact、报表同工具多行共用一个入参。
+- 修：reflector 收紧目标达成条件；executor 新增 `_replay_auth_surface`（endpoint facts
+  最多 6 个 URL，带新 session 回放并入账）；`_flow_run4.py` 参数按 (round, desc) 取。
+- 测试：910 passed（新增 7 例）。
+- 新发现：API-only 目标 2 轮触发 `no_threat_model` 提前收尾，待修门禁豁免。
+
+| 69 | 2026-12-08 | 停止原因/登录态回放/报表入参 | 910 tests |
+
+## 第 70 轮（2026-12-08）自主性修复：源码审计 / 提问事实核对 / 沙箱放行
+
+用户要求评估 agent 在 24041 上能否自主找出链。结论：能自主发现源码泄露并定位 sink（Api.php:61 unserialize），但没走到 /api/users（未鉴权泄露凭据）、没构造 POP 链，最后 blocked_by_user。随后按用户要求修三个卡点：python 沙箱放行 zipfile/临时目录；兜底提问前核对事实（源码/凭据已有则不问）；新增 source_audit 助手与 planner 提示。测试 6 例新增；靶场随后下线，线上复跑待恢复。
+
+## 第 71 轮（2026-12-09）链推进去产品化 + Strix 借鉴
+
+用户指出 chain/executor 里有为靶场写死的路径、参数、取值和重复定义，要求删除且以后不得再写。本轮：①删 `chain.advance_by_session`、`executor._post_auth_probe/_adjudicate_finding_sync` 的重复定义；②新增 `classify_action/probe_values/surface_actions` 通用推导层，`next_tasks` 与 `_post_auth_probe` 全部改为从 surface 动作/参数和目标取值推导，删除 downloadtheme/theme/file//flag/蝉知 分支；③按 Strix 思路加"候选边排序渲染"（`render_advance_hint` 注入 planner）与"负证据记忆"（`note_trial`/`_is_refuted`，refuted 组合不再重试）；④测试：新增 `test_chain_advance_ranked.py` 4 例，改写两个链自动推进测试为通用夹具并加写死字面量回归断言。
+
+原则：不为单个靶场写死路径/参数/取值/产品名；动作、参数、取值一律从 surface + goal 推导；同一逻辑只留一份实现。
+### 第 72 轮（2026-12-09 16:30）注入类漏洞方向补齐
+
+- 用户问"当前还有哪些漏洞方向没加入？补充"→ 盘点矩阵缺口：命令注入/模板注入/XSS/开放重定向缺三态确证工具。
+- 已实现：`confirm.py` 注入引擎 + 4 工具；`run_agent` 注册；planner 描述；intent 默认；metrics 计入。
+- 验证：`test_confirm_injection.py` 4 例、全量 941 passed；服务 fp `393d87c5781f5af8`；`flow-inject2` 实跑观察。
+- 边界：仅回显型；盲注/时间型/存储型/重定向链 未做。
+
+### 第 74 轮（2026-12-09 22:30）登录链三修与三靶场验证
+
+- 候选扩展 16 条通用后台首页；泄露凭据自动登记；401/403 登录后回放；goal_achieved 硬校验目标物。
+- 29924 实测：cred_leak_recorded → /api/login 登陆成功 → verify_session verified=true；结束 rounds_exhausted，未构造 /api/update 载荷。
+- 全量 964 passed。
+
+### 第 75 轮（2026-12-11 13:02）提示/检索层改造：检索指令 + payload 默认关闭
+
+- `_inject_payloads()` 默认关：知识库/skill/CTF payload 不再常驻提示词；`PLANNER_INJECT_PAYLOADS=1` 可回退。
+- `_retrieval_directive()`：按 tech/error/entry 证据键生成【检索指令】，指向 knowledge_search/skill_get/web_search。
+- 测试 4 例；全量 999 passed；fp `ffeb85b79aced896`。
+- 验收靶场 23831 已启动 e2e（`flow-n23831`），观察 hint 尺寸与首轮行为。
+
+
+## 70. 2026-12-12 19:00–19:20（P0 + P1 影子模式）
+
+- 用户：先改 P0（运行时骨架），再继续 P1，之后测。
+- P0：新增 `deepagent/runtime/{contracts,tool_gateway,event_bus}.py`，23 例测试。
+- P1：新增 `deepagent/subagents/{base,recon,validator,orchestrator,shadow}.py`；`PlannerContext.shadow_stats`；planner 任务定稿后 `shadow.record_shadow()` 只记录不改执行；`AGENT_SHADOW=0` 可关。
+- 命名坑：新包最初叫 `deepagent/agents/`，与既有 `deepagent/agents.py`（AgentOrchestrator）冲突，46 个测试收集失败 → 改名 `subagents`。
+- 验证：`tests/test_agents_p1.py` 7 例；全量 **1037 passed**；本机 mock 8099 e2e `flow-p1shadow4`：`shadow_recon_surface routes=9 tasks=3`、`shadow_plan shadow_tasks=3 overlap=3 overlap_rate=0.429`，主流程任务未变；服务 fp `062320c3302d7011`。
+- 文档：`docs/multi-agent-architecture-2026-12-12.md` 追加「P1 实施记录」。
+
+
+## 71. 2026-12-12 19:30–19:41（P2 Auth/Source 接管）
+
+- 新增 `deepagent/subagents/{auth,source,takeover}.py`，`PlannerContext.subagent_attempts`，planner 在影子对账后调用 `takeover.merge_tasks()`（每轮 ≤2 条、去重、尝试 ≥2 次停、`AGENT_TAKEOVER=0` 可关）。
+- 验证：`tests/test_subagent_takeover.py` 6 例；全量 **1043 passed**；mock e2e `flow-p2takeover`：`only_shadow=[member/login, admin]` → `subagent_takeover added=2` → `/member/login` 实际执行 200/219B（表单字段入库）。
+- 结论：P2"补 legacy 漏掉的入口/登录/sink"闭环成立；下一步 P3 DeserAgent（写入→触发两跳 + `confirm_deser` 判定）。
+
+
+## 72. 2026-12-12 19:41–19:44（P3 DeserAgent）
+
+- 新增 `deepagent/subagents/deser.py`：从审计树 `stored_chain_step` 生成 `confirm_deser` 任务；`orchestrator` 顺序 `auth → source → deser → recon → validator`；`tests/test_deser_agent.py` 4 例。
+- 验证：`test_deser_agent.py` + `test_subagent_takeover.py` 10 passed；全量 **1047 passed**（37.21s）。
+- 端到端待靶场：22591 当前拒连；`confirm_deser` 的「基线→写入→回读→触发」判据已在 P3 工具单测覆盖（1030 阶段），DeserAgent 只是把它接进接管链。
+
+## 73. 2026-12-12 22:35–22:45（子代理运行时与公平派发）
+
+- **P4 代理补齐**：`deepagent/subagents/{injection,client_side,file,access}.py`；`_collect_param_diffs` 增加 `signal`（sql/xss/redirect/ssti/ssrf/cmdi/file）；编排顺序 auth→deser→file→access→injection→client→source→recon→validator。
+- **P6 运行时**：`deepagent/subagents/runtime.py`：`source=subagent` 且工具在 allowlist 时走 `Orchestrator.dispatch → agent.handle()`，回写 `planner.subagent_results`（≤50 条），日志 `subagent_result`；不可接管时回退旧 `meta_executor.execute`（`subagent_tool_not_allowed` / `subagent_dispatch_failed`）。executor 三处执行调用改经 `_route_execute`。
+- **修复**：`Orchestrator.dispatch` 对 takeover 任务（只有 description 没有 goal）补 goal 兜底，否则 TaskSpec 必填 goal 直接失败。
+- **公平派发**：`takeover` 默认上限 2→3，同一代理每轮最多 `max(1, cap//2)` 条，避免 auth 独占名额。
+- **测试**：`tests/test_subagent_runtime.py` 5 例、`test_merge_fair_one_per_agent` 1 例；全量 **1069 passed**。
+- **运行证据**：mock 8099 `flow-ags2` 日志 `subagent_result agent=recon status=ok tool=http_request` ×2，无 fallback；`flow-ags3` 因 WS 连接后立即断开未跑成（驱动侧问题，非代码回归）。
+- 服务 fp `6495ccf13cb5cbfa`；文档 `docs/multi-agent-architecture-2026-12-12.md` 追加 P4/P5/P6 与公平派发补充。

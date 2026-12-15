@@ -30,6 +30,14 @@ class PlannerContext(BaseModel):
     hypotheses: List[Dict[str, Any]] = Field(default_factory=list)
     state_brief: str = ""
     observations: List[Dict[str, Any]] = Field(default_factory=list)
+    param_diffs: List[Dict[str, Any]] = Field(default_factory=list)
+    forced_unauth: List[str] = Field(default_factory=list)
+    # 存储型 sink 链进度：0=未开始 1=已读写入函数源码 2=已写入并触发
+    deser_stage: int = 0
+    # 登录前 401/403 的接口状态（登录后回放用）与响应里泄露的凭据候选
+    http_status_map: Dict[str, int] = Field(default_factory=dict)
+    leaked_creds: List[Dict[str, Any]] = Field(default_factory=list)
+    sink_attempts: int = 0
 
     planning_history: List[Dict[str, Any]] = Field(default_factory=list)
     rejected_strategies: Dict[str, str] = Field(default_factory=dict)
@@ -47,6 +55,24 @@ class PlannerContext(BaseModel):
     confirmed_vulns: List[Dict[str, Any]] = Field(default_factory=list)   # 已确认漏洞（有确定性证据）
     suspected_vulns: List[Dict[str, Any]] = Field(default_factory=list)   # 疑似漏洞（证据不足，不上报）
     findings: List[Dict[str, Any]] = Field(default_factory=list)   # Finding schema（Layer 3，含证据卡/置信度）
+
+    # P1 影子模式：编排器给出的计划与旧 planner 的差异统计（不改执行）
+    shadow_stats: Dict[str, Any] = Field(default_factory=dict)
+
+    # P2 接管：子代理任务累计尝试次数（(工具,方法,路径) -> n），防无限重排
+    subagent_attempts: Dict[str, int] = Field(default_factory=dict)
+
+    # 子代理产出：agent -> {planned, executed, ok, confirmed}
+    subagent_stats: Dict[str, Dict[str, int]] = Field(default_factory=dict)
+
+    # 子代理运行结果（P5）：每条 AgentResult.to_dict()，最多保留 50 条
+    subagent_results: List[Dict[str, Any]] = Field(default_factory=list)
+
+    # 子代理建议的后续任务（AgentResult.next），planner 下一轮并入任务队列
+    subagent_next: List[Dict[str, Any]] = Field(default_factory=list)
+
+    # root 下发的子代理名单（plan JSON 的 delegate），独立回合优先执行
+    delegations: List[str] = Field(default_factory=list)
 
     # 已完成的方向（confirmed 后标记为完成，自动推进到下一个方向）
     completed_directions: List[str] = Field(default_factory=list)
@@ -106,6 +132,54 @@ class PlannerContext(BaseModel):
     goal_artifact: Dict[str, Any] = Field(default_factory=dict)
     auth_session: str = ""
     forced_surface: bool = False
+    source_audit: Dict[str, Any] = Field(default_factory=dict)  # 源码审计摘要（版本/未鉴权 action/sink）
+    # ── POP gadget 升级（反序列化 confirmed 后）────────────────────
+    # 由 gadget_scan 工具写入：{ok, root, candidates:[{id,class,entry,sink,payload,...}]}
+    gadget_scan: Dict[str, Any] = Field(default_factory=dict)
+    gadget_tried: List[str] = Field(default_factory=list)  # 已试过的候选 id（防重复写库）
+    gadget_scan_requested: bool = False  # 已排过 gadget_scan，避免每轮重复扫源码
+    gadget_scan_attempts: int = 0  # 已排过几次（执行失败时允许重试一次）
+    gadget_scan_root: str = ""  # 已确认存在的本地源码路径（跨轮复用）
+    gadget_pending: str = ""  # 已排期、待执行的候选 id；执行后才计入 tried
+    gadget_pending_emit: int = 0  # 同一候选被重复下发次数（计划被调用两次时兜底）
+    # ── 写脏防护（二段式）────────────────────────────────────────
+    # 第一阶段：写入只走 confirm_deser（完整行形状，含全部字段）；
+    # 第二阶段：confirmed 后按预算试候选，每次写前校验基线、写后校验完整性——
+    # 触发端从可读变 5xx/不可解析即熔断（store_dirty），冻结一切存储型写入。
+    store_dirty: bool = False  # 触发端已被写脏（基线不可用），冻结写入、转只读链
+    deser_confirmed: bool = False  # 已有 CONFIRMED 反序列化，进入候选升级阶段
+    deser_write_budget: int = 3  # confirmed 后还允许的写入次数（每候选一次）
+    store_writes: int = 0  # 累计已执行的存储型写入次数（观测用）
+    # 子代理独立会话（P0）：name -> AgentSession dict；跨 root 轮次保留 tried/findings
+    agent_sessions: Dict[str, Any] = Field(default_factory=dict)
+    # root 编排（P1）：spawn 队列 / 目标 / 收尾请求
+    agent_spawn_queue: List[Dict[str, Any]] = Field(default_factory=list)
+    # 派发预算：已派发 (代理, 目标) 指纹、每轮计数、每代理累计计数
+    agent_spawn_keys: List[str] = Field(default_factory=list)
+    agent_spawn_round: Dict[str, int] = Field(default_factory=dict)
+    agent_spawn_counts: Dict[str, int] = Field(default_factory=dict)
+    agent_goals: Dict[str, str] = Field(default_factory=dict)
+    scan_finished: Dict[str, Any] = Field(default_factory=dict)
+    # ── GoalSpec（P3）：goal 的结构化单元（id/agent/steps/success/attempts/parent）──
+    # pending→running→done|failed|blocked；failed 可带 parent 重新 spawn，最多 2 次尝试。
+    goal_specs: Dict[str, Any] = Field(default_factory=dict)
+    goal_spec_seq: int = 0
+    # goal→TaskSpec：root 在 GoalSpec.steps 里给的显式工具调用，按代理挂起；
+    # 代理下一轮先执行这些步骤（工具不在其工具集则丢弃），再回落到自己的计划。
+    agent_steps: Dict[str, Any] = Field(default_factory=dict)
+    # 链自动推进的重复抑制：`类|url|param` -> 已下发次数（同一入口最多 2 次，
+    # 避免每轮都把同一条 confirm_* 插到队首、白耗轮次）。
+    vuln_advance_counts: Dict[str, int] = Field(default_factory=dict)
+    # ── 动态子代理与交接（P0）────────────────────────────────────
+    # 动态技能代理：spawn 时指定的 skills（校验后存入 GoalSpec），由 SkillAgent 用 LLM 规划。
+    agent_skills: Dict[str, Any] = Field(default_factory=dict)
+    # 子代理间交接单：{"id","from","to","vuln_class","target","url","method","param",
+    #   "file","line","sink","source","evidence","payload_hint","status","created_at"}
+    # 源码审计/代理发现指向另一类漏洞或另一代理时写入，chain 与对应代理消费。
+    handoffs: List[Dict[str, Any]] = Field(default_factory=list)
+    handoff_seq: int = 0
+    # code_audit 工具的最近一次扫描结果（PHP+Python 源码审计）
+    code_audit_scan: Dict[str, Any] = Field(default_factory=dict)
     # 卡点提问（P1 ask_user 机制；P0 先落数据，便于报告与前端复用）
     user_questions: List[Dict[str, Any]] = Field(default_factory=list)
     user_answers: List[Dict[str, Any]] = Field(default_factory=list)
@@ -117,6 +191,9 @@ class PlannerContext(BaseModel):
     # 已到手的账密（弱口令命中后由服务端登记，后续轮直接复用，不再重复爆破）
     # 每项: {"user", "pass", "url", "session", "round"}
     credentials: List[Dict[str, Any]] = Field(default_factory=list)
+    # 从本轮响应/历史证据里提取到的 JWT（AuthAgent 据此排 confirm_jwt 弱校验确证）
+    # 每项: {"token", "url", "tool", "round"}
+    jwt_tokens: List[Dict[str, Any]] = Field(default_factory=list)
     # 停滞收敛（5.3）：连续多轮"没有新证据"且不存在待用户回答的卡点时，
     # 把剩余轮次跑完只是重复空转（每轮 planner+reflector ≈1.5–2 万 token）。
     # converged 由 _maybe_converge_rounds 置位，_should_continue 据此确定性收尾。
@@ -166,6 +243,8 @@ class PlannerContext(BaseModel):
     seen_urls: List[str] = Field(default_factory=list)     # 已请求过的唯一 URL（增益基线）
     last_gain: int = 0                                     # 上一轮信息增益
     zero_gain_streak: int = 0
+    # 目标连续不可达的轮数：端口关闭/拒绝/超时，连续两轮就收尾，别把剩余轮次空烧。
+    unreachable_rounds: int = 0
     # 连续 no_finding 轮数：用于轮数收敛（默认轮数跑满太贵，目标没料时应早收）
     no_finding_streak: int = 0
     # 连续未产出 confirmed 的轮数（suspected/no_finding 都算），用于轮数收敛
@@ -313,6 +392,7 @@ class DeepAgentState(BaseModel):
 
     messages: List[Dict[str, Any]] = Field(default_factory=list)
     current_goal: str = ""
+    session_id: str = ""
     execution_round: int = 0
 
     planner: PlannerContext = Field(default_factory=PlannerContext)

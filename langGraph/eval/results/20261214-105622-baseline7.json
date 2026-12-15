@@ -1,0 +1,126 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "baseline7",
+    "repeat": 1,
+    "currency": "CNY",
+    "pricing": {
+      "currency": "CNY",
+      "input_per_million": 2.0,
+      "output_per_million": 8.0,
+      "cache_per_million": 0.5
+    },
+    "started": "2026-12-14T10:56:22"
+  },
+  "runs": [
+    {
+      "target": "frameworks-28940",
+      "session": "ev-frameworks-28940-54969",
+      "ok": true,
+      "skipped": "",
+      "detail": "framework_probe_done=Y",
+      "stop_reason": "blocked_by_user",
+      "artifact": "",
+      "report_len": 182,
+      "duration": 127.5,
+      "rounds": 5,
+      "questions": 4,
+      "question_kinds": [
+        "consent",
+        "generic",
+        "param",
+        "scope"
+      ],
+      "answers_sent": 4,
+      "dones": 1,
+      "tools": [
+        "execute_python",
+        "execute_shell",
+        "http_request",
+        "http_surface",
+        "probe_param"
+      ],
+      "tool_calls": 330,
+      "tokens": {
+        "in": 79690,
+        "out": 24420,
+        "cache": 42624
+      },
+      "cost": 0.3761,
+      "usage_by_role": {
+        "planner": {
+          "calls": 5,
+          "in": 65697,
+          "out": 11821,
+          "cache": 36864,
+          "chars": 136849
+        },
+        "reflector": {
+          "calls": 5,
+          "in": 12024,
+          "out": 10871,
+          "cache": 5760,
+          "chars": 29272
+        },
+        "ste": {
+          "calls": 5,
+          "in": 1704,
+          "out": 1221,
+          "cache": 0,
+          "chars": 4248
+        },
+        "directions": {
+          "calls": 1,
+          "in": 105,
+          "out": 1,
+          "cache": 0,
+          "chars": 182
+        },
+        "scenario": {
+          "calls": 1,
+          "in": 160,
+          "out": 506,
+          "cache": 0,
+          "chars": 355
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "rounds_converge_suppressed": 2,
+        "planner_invalid_output": 1,
+        "duplicate_task_skipped": 4
+      },
+      "interrupted": "",
+      "health_pre": {
+        "status": 200,
+        "reason": "ok"
+      },
+      "health_post": {
+        "status": 200,
+        "dirty": false,
+        "reason": "ok"
+      }
+    }
+  ],
+  "summary": {
+    "frameworks-28940": {
+      "runs": 1,
+      "pass": 1,
+      "blocked": 0,
+      "pass_rate": 1.0,
+      "pass_rate_effective": 1.0,
+      "median_duration": 127.5,
+      "median_rounds": 5.0,
+      "median_tool_calls": 330.0,
+      "median_cost": 0.3761,
+      "median_tokens_in": 79690.0,
+      "median_tokens_out": 24420.0,
+      "median_cache_hit": 42624.0,
+      "avg_questions": 4.0,
+      "stops": [
+        "blocked_by_user"
+      ],
+      "blocked_reasons": []
+    }
+  }
+}

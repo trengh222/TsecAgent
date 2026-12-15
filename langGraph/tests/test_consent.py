@@ -48,6 +48,11 @@ def test_parse_answer_variants():
     status, cap, _ = consent.parse_answer("不允许，跳过弱口令", "brute")
     assert status == "denied" and cap == 0
 
+    # "允许 + 不要越界"是边界说明，不是拒绝（flow-n23641g 实测误判）
+    status, cap, note = consent.parse_answer(
+        "允许；授权范围内按你的判断执行，不要越界", "brute")
+    assert status == "approved" and cap == 900
+
     # 含糊回答默认拒绝（默认不问就不做）
     status, cap, _ = consent.parse_answer("我再想想", "brute")
     assert status == "denied" and cap == 0

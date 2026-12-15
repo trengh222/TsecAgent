@@ -447,6 +447,12 @@ def report_bundle(session_id: str, goal: str) -> Dict[str, Any]:
     report = session_state.load_report(session_id)
     snap = session_state.load(session_id) or {}
     if not report:
+        # 默认跑完只出小结、不落报告；用户点名要报告时按会话快照现场生成。
+        try:
+            report = session_state.build_report(session_id) or ""
+        except Exception:  # noqa: BLE001
+            report = ""
+    if not report:
         digest = str(snap.get("report_digest") or "").strip()
         if digest:
             report = digest

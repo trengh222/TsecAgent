@@ -137,3 +137,24 @@ class TestUrlNormalize:
 
         assert _normalize_text(b"abc") == b"abc"
         assert _normalize_text(3) == 3
+
+    def test_params_space_not_double_encoded(self, monkeypatch):
+        import httpx
+        from urllib.parse import parse_qs, urlparse
+        from deepagent.mcp.executors.http_client import HttpClient
+
+        seen = {}
+
+        def handler(request):
+            seen["url"] = str(request.url)
+            return httpx.Response(200, text="ok")
+
+        client = HttpClient({})
+        fake = httpx.Client(transport=httpx.MockTransport(handler))
+        monkeypatch.setattr(client, "_build_client", lambda session, proxy: fake)
+        out = client.request("GET", "http://127.0.0.1:9/ping",
+                             params={"host": "1 | type flag.txt"}, save=False)
+        assert out.get("ok") is True
+        q = parse_qs(urlparse(seen["url"]).query)
+        assert q.get("host") == ["1 | type flag.txt"]
+        assert "%2520" not in seen["url"]

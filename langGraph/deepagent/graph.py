@@ -139,6 +139,7 @@ class DeepAgentGraph(PlannerMixin, ExecutorMixin, ReflectorMixin, SkillsMixin):
         }
         initial_state = DeepAgentState(
             current_goal=goal,
+            session_id=str(getattr(self, "session_id", "") or ""),
             messages=[{"role": "user", "content": goal}],
         )
 

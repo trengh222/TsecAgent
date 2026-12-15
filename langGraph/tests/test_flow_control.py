@@ -141,6 +141,7 @@ def test_goal_scope_requires_all_applicable_covered():
     assert _graph()._goal_achieved_safe(st) is False
 
     st.planner.stalled_directions = ["A03-SQL注入"]
+    st.planner.goal_artifact = {"token": "FLAG{x}"}
     assert _graph()._goal_achieved_safe(st) is True
 
 
@@ -148,6 +149,7 @@ def test_goal_scope_falls_back_to_declared_test_plan():
     """未预筛时以测试文档声明方向为范围，而不是要求覆盖全部 17 个。"""
     st = _state(test_plan=_done_plan("A01-访问控制"),
                 completed_directions=["A01-访问控制"])
+    st.planner.goal_artifact = {"token": "FLAG{x}"}
     assert _graph()._goal_achieved_safe(st) is True
 
 
@@ -278,3 +280,44 @@ def test_independent_tasks_run_in_one_wave():
 
     assert sorted(g.meta_executor.done) == ["A", "B"]
     assert all(r.get("success") for r in st.current_results)
+
+# ── 目标不可达早停 ────────────────────────────────────────────────────────────
+# 2026-12-13 24310：实例中途掉线，错误落在 output/text 里且和本地工具结果混在
+# 一轮里，旧判定没命中，白烧两轮。现在只看 HTTP 类结果，连续两轮全失败即收尾。
+
+def test_target_unreachable_after_two_rounds():
+    st = _state()
+    st.current_results = [{
+        "tool": "http_request", "ok": False,
+        "output": "[WinError 10061] 由于目标计算机积极拒绝，无法连接。",
+    }]
+    g = _graph()
+    assert g._should_continue(st) == "continue"
+    assert st.planner.unreachable_rounds == 1
+
+    st.current_results = [{
+        "tool": "http_request", "status": None,
+        "text": "connect timed out",
+    }]
+    assert g._should_continue(st) == "summarize"
+    assert st.planner.stop_reason == "target_unreachable"
+
+
+def test_reachable_response_resets_unreachable_streak():
+    st = _state()
+    st.current_results = [{"tool": "http_request", "status": 200, "text": "ok",
+                           "headers": {"connection": "close"}}]
+    g = _graph()
+    assert g._should_continue(st) == "continue"
+    assert st.planner.unreachable_rounds == 0
+
+
+def test_local_tool_failures_do_not_count_as_unreachable():
+    st = _state()
+    st.current_results = [
+        {"tool": "execute_python", "ok": False, "error": "SyntaxError"},
+        {"tool": "http_request", "ok": False, "output": "Connection refused"},
+    ]
+    g = _graph()
+    assert g._should_continue(st) == "continue"
+    assert st.planner.unreachable_rounds == 1

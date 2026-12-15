@@ -28,10 +28,14 @@ _HTTP_TOOLS = {
     "http_request", "http_fuzz", "http_surface", "http_history", "http_history_detail",
     "flow_query", "response_diff", "probe_param", "enumerate_actions", "verify_session",
     "confirm_file_read", "confirm_sqli", "confirm_idor", "confirm_upload",
+    "confirm_cmdi", "confirm_ssti", "confirm_xss", "confirm_redirect",
+    "confirm_ssrf", "confirm_xxe", "confirm_jwt", "confirm_deser",
     "cred_spray", "framework_probe", "webshell_exec", "caido_replay", "filter_profile",
 }
 _PROBE_TOOLS = {"response_diff", "probe_param", "confirm_file_read", "confirm_sqli",
-                "confirm_idor", "confirm_upload"}
+                "confirm_idor", "confirm_upload", "confirm_cmdi", "confirm_ssti",
+                "confirm_xss", "confirm_redirect", "confirm_ssrf",
+                "confirm_xxe", "confirm_jwt", "confirm_deser", }
 _SIGNAL_MARKERS = ("已确认", "命中目标物", "confirmed", "different", "hit", "\"found\": true")
 
 
@@ -208,6 +212,16 @@ def _cache_stats() -> Dict[str, int]:
     return {k: int(v) for k, v in st.items() if isinstance(v, (int, float))}
 
 
+def _subagent_rows(planner: Any) -> Dict[str, Any]:
+    """子代理产出：agent -> {planned, executed, ok, confirmed} + 汇总。"""
+    try:
+        from .subagents import stats as _stats
+        rows = _stats.snapshot(planner)
+        return {"rows": rows, "total": _stats.summary(planner)}
+    except Exception:  # noqa: BLE001
+        return {"rows": {}, "total": {}}
+
+
 def collect(state: Any, *, available_tools: Optional[Iterable[str]] = None) -> Dict[str, Any]:
     planner = _get(state, "planner")
     executor = _get(state, "executor")
@@ -224,6 +238,7 @@ def collect(state: Any, *, available_tools: Optional[Iterable[str]] = None) -> D
         "tools": tool_gap(rows, available_tools),
         "confirmed": len(confirmed),
         "tool_cache": _cache_stats(),
+        "subagents": _subagent_rows(planner),
         "questions": len([q for q in (_get(planner, "user_questions", None) or [])
                           if isinstance(q, dict)]),
     }
@@ -262,6 +277,12 @@ def render_md(rec: Dict[str, Any]) -> str:
         lines.append(f"- 有调用无信号：{', '.join(tg['silent'][:6])}")
     if tg.get("never_used"):
         lines.append(f"- 一次没用过的工具：{', '.join(tg['never_used'][:8])}")
+    sub = rec.get("subagents") or {}
+    rows = sub.get("rows") or {}
+    if rows:
+        parts = [f"{name} {r.get('planned', 0)}/{r.get('executed', 0)}/{r.get('ok', 0)}"
+                 for name, r in sorted(rows.items())]
+        lines.append("- 子代理（计划/执行/成功）：" + "，".join(parts))
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -278,5 +299,9 @@ def render_text(rec: Dict[str, Any], max_chars: int = 700) -> str:
     bits.append(f"技能读取 {sk.get('reads', 0)} 次/展开 {sk.get('expanded', 0)} 次")
     if tg.get("silent"):
         bits.append("有调用无信号: " + ", ".join(tg["silent"][:4]))
+    sub_total = ((rec.get("subagents") or {}).get("total") or {})
+    if sub_total.get("planned"):
+        bits.append(f"子代理 计划 {sub_total.get('planned', 0)}/执行 {sub_total.get('executed', 0)}"
+                    f"/成功 {sub_total.get('ok', 0)}/确证 {sub_total.get('confirmed', 0)}")
     text = "━━━ 运行度量（机器统计，写报告时引用）━━━\n" + "\n".join(f"- {b}" for b in bits)
     return text[:max_chars]

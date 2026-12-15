@@ -100,7 +100,12 @@ def known_targets(surface: Optional[Dict[str, Any]], product: str,
     """把知识库入口转成绝对 URL 的登录目标（后备台优先，便于先拿高权限会话）。"""
     origin = _surface_origin(surface)
     out: List[Dict[str, Any]] = []
-    for ent in entries_for(product):
+    _entries = list(entries_for(product))
+    _entries.sort(key=lambda e: (
+        0 if "admin" in str(e.get("role") or "").lower() else 1,
+        0 if any("pass" in str(f).lower() for f in (e.get("fields") or [])) else 1,
+    ))
+    for ent in _entries:
         if len(out) >= limit:
             break
         if not origin:

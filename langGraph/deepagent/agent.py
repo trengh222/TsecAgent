@@ -127,6 +127,7 @@ class DeepAgent:
         }
         initial_state = DeepAgentState(
             current_goal=goal,
+            session_id=str(getattr(self, "session_id", "") or ""),
             messages=[{"role": "user", "content": goal}],
         )
         if scan_seeds:

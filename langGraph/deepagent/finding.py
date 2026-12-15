@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """Finding schema：把「证据 → 结论」固化成一张卡（P1 / Layer 3）。
 
 规范要求：上报的漏洞必须是“证明过的结论”。本项目里最容易出错的地方是
@@ -191,7 +191,9 @@ def from_confirm(result: Dict[str, Any], *, round_no: int = 0,
     """把 confirm_* 的三态结论映射成 Finding；inconclusive/blocked 返回 L3。"""
     if not isinstance(result, dict) or not result.get("ok"):
         return None
-    verdict = str(result.get("verdict") or "")
+    verdict = str(result.get("verdict") or "").strip().lower()
+    if verdict == "survived":
+        verdict = "confirmed"
     vuln_type = str(result.get("vuln_type") or "unknown")
     url = str(result.get("url") or "")
     param = str(result.get("param") or "")
@@ -218,7 +220,7 @@ def from_confirm(result: Dict[str, Any], *, round_no: int = 0,
         requests=[{"url": url, "param": param, "value": str((r.get("value") if isinstance(r, dict) else "") or "")}
                   for r in rows[:6]],
         baselines=[r for r in rows[:6] if isinstance(r, dict)],
-        artifact=evidence_text if has_artifact(evidence_text) else "",
+        artifact=evidence_text if (has_artifact(evidence_text) or re.search(r"标记.{0,40}出现", evidence_text or "")) else "",
         reachability={"default_on": True, "auth_required": bool(precondition == "session_missing"),
                       "precondition": precondition},
         refute={"verdict": verdict, "votes": [], "rebuttal": ""},
@@ -228,8 +230,11 @@ def from_confirm(result: Dict[str, Any], *, round_no: int = 0,
 
     status = STATUS_REFUTED
     confidence = L4
+    # 标记回显也是“目标物”：写入的标记被服务端存储并在读取时反序列化回显，
+    # 等价于拿到一次可复现的利用产物（flow-n29314b 实测 deser8226a0dc64）。
+    marker_echo = bool(re.search(r"标记.{0,40}出现", evidence_text or ""))
     if verdict == "confirmed":
-        if has_artifact(evidence_text) and not weak:
+        if (has_artifact(evidence_text) or marker_echo) and not weak:
             status, confidence = STATUS_CONFIRMED, L1
         elif not weak:
             status, confidence = STATUS_SURVIVED, L2

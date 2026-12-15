@@ -1,10 +1,10 @@
-"""新增的三个"思考前/思考中"工具：known_chain / http_surface / filter_profile。
+"""场景工具：http_surface / filter_profile。
 
-- known_chain：离线 YAML 查询（纯函数，无需网络）
 - http_surface：解析入口/表单/参数，并识别软 404（用假 request 驱动，不联网）
 - filter_profile：把"被拦/放行"做成矩阵（同样用假 request）
 
-另外校验 mcp_ser 与 chat_server 真的注册了这三件，避免"实现了但没接线"。
+另外校验 mcp_ser 与 chat_server 真的注册了这两件，避免"实现了但没接线"。
+（known_chain 已退出运行时，相关用例随之移除。）
 """
 
 from __future__ import annotations
@@ -12,9 +12,7 @@ from __future__ import annotations
 from deepagent.chat_server import (
     _filter_profile_tool,
     _http_surface_tool,
-    _known_chain_tool,
 )
-from deepagent.knowledge.known_chains import lookup
 from deepagent.mcp.executors.http_client import HttpClient
 from deepagent.mcp.mcp_ser import MCPToolServer
 
@@ -30,29 +28,6 @@ HOME = """
 </form>
 </body></html>
 """
-
-
-def test_known_chain_hits_product():
-    got = lookup("chanzhi", version="7.7")
-
-    assert got["matched"] is True
-    assert got["product"] == "chanzhi"
-    assert got["count"] >= 2
-    names = " ".join(c["name"] for c in got["chains"])
-    assert "模板" in names or "上传" in names
-    assert all("prereq" in c and "evidence" in c for c in got["chains"])
-
-
-def test_known_chain_version_gate_and_generic_fallback():
-    # YzmCMS 的已知链限定 <=7.5，7.9 不应命中产品链
-    old = lookup("yzmcms", version="7.0")
-    new = lookup("yzmcms", version="7.9")
-    assert old["matched"] is True and old["count"] > 0
-    assert new["count"] > 0  # 回退到通用链，至少给方向
-
-    unknown = lookup("完全不存在的产品")
-    assert unknown["matched"] is False
-    assert "通用链" in unknown["note"]
 
 
 def _client_with(pages: dict):
@@ -117,13 +92,12 @@ def test_filter_profile_marks_blocked_vs_allowed():
 
 
 def test_mcp_and_chat_register_new_tools():
-    for name in ("_http_surface", "_filter_profile", "_known_chain"):
+    for name in ("_http_surface", "_filter_profile"):
         assert hasattr(MCPToolServer, name), f"MCPToolServer 缺少 {name}"
 
-    # chat_server 的三个包装都要可调用
+    # chat_server 的两个包装都要可调用
     assert callable(_http_surface_tool)
     assert callable(_filter_profile_tool)
-    assert callable(_known_chain_tool)
 
 
 def test_surface_verifies_reachable_grammar():

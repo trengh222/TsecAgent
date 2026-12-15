@@ -262,16 +262,21 @@ def test_fallback_auto_closes_credential_question_when_creds_found():
 
 # ── 「命中后不问」（2026-11-29 用户要求）────────────────────────────────────
 
-def test_questions_suppressed_after_credential_hit():
-    """凭据已在手：任何类型的提问都丢弃（用户要求「命中后不问」）。"""
+def test_credential_question_dropped_but_noncred_kept_after_hit():
+    """凭据已在手：只丢「凭据类」提问，非凭据卡点（参数/入口）仍要问得出来。
+
+    2026-12-09 26231 实测：旧逻辑命中凭据后丢弃所有提问，链卡在
+    「模板写 webshell」时用户永远收不到求助。
+    """
     st = _state()
     st.planner.credentials = [{"user": "admin", "pass": "12345"}]
     stats = graph._apply_llm_questions(st, [
         {"question": "后台模板编辑需要管理员账号口令，能否提供？", "needed_for": "后台会话"},
         {"question": "模板编辑接口的参数名是否为 file/header？"},
     ])
-    assert stats["suppressed"] == 2 and stats["added"] == 0
-    assert st.planner.user_questions == []
+    assert stats["suppressed"] == 1 and stats["added"] == 1
+    assert len(st.planner.user_questions) == 1
+    assert "file" in st.planner.user_questions[0]["question"]
 
 
 def test_questions_deferred_while_cred_spray_queued():
@@ -283,18 +288,17 @@ def test_questions_deferred_while_cred_spray_queued():
     assert st.planner.user_questions == []
 
 
-def test_autoclose_closes_every_pending_question_after_hit():
-    """命中后不问：命中的那一刻，所有还挂着的问题都由服务端收口。"""
+def test_autoclose_closes_credential_questions_only():
+    """凭据命中只收口凭据类问题；参数/入口类卡点仍保持 pending（仍有效）。"""
     st = _state(pending_questions=[
         {"id": "Q1", "kind": "credential", "status": "pending", "question": "还差管理员账号"},
         {"id": "Q2", "kind": "param", "status": "pending", "question": "参数名是 file 吗"},
     ])
     st.planner.credentials = [{"user": "admin", "pass": "12345", "session": "auth",
                                "url": "http://t/admin.php?m=user&f=login"}]
-    assert graph._autoclose_credential_questions(st) == 2
-    assert [q["status"] for q in st.planner.user_questions] == ["answered", "answered"]
-    assert all("admin/12345" in (q.get("answer") or "")
-               for q in st.planner.user_questions)
+    assert graph._autoclose_credential_questions(st) == 1
+    assert [q["status"] for q in st.planner.user_questions] == ["answered", "pending"]
+    assert "admin/12345" in (st.planner.user_questions[0].get("answer") or "")
 
 
 def test_credential_ask_detection_not_overbroad():

@@ -147,7 +147,12 @@ def parse_answer(answer: str, klass: str) -> Tuple[str, int, str]:
         _soft = _soft.replace(_p, "")
     limit = any(w in _soft for w in _LIMIT_WORDS)
     approves = any(w in text for w in _APPROVE_WORDS)
-    denies = any(w in text for w in _DENY_WORDS)
+    # "允许；不要越界"这类回答是"同意+边界说明"，不是拒绝（2026-12-10 flow-n23641g
+    # 实测：用户回答"允许；授权范围内按你的判断执行，不要越界"被判 denied）
+    _deny_text = text
+    for _p in ("不要越界", "不要越权", "不要破坏", "不要影响", "别越界", "别乱来"):
+        _deny_text = _deny_text.replace(_p, "")
+    denies = any(w in _deny_text for w in _DENY_WORDS)
     cap = _cap_of(None, klass)
     m = re.search(r"(\d{1,4})\s*(?:次|组|个)", text)
     if m:

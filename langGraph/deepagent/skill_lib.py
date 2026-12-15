@@ -41,6 +41,7 @@ GAP_LABEL = {
     "sqli_suspect": "疑似注入点待判定",
     "idor_suspect": "疑似越权待判定",
     "upload_suspect": "上传点未确认",
+    "deser_confirmed": "反序列化已确认、缺 gadget",
     "replay_needed": "需要用原文重放复现",
     "proxy_error": "响应像代理/网关错误页",
     "no_facts": "还没有任何流量事实",
@@ -211,6 +212,23 @@ def gap_codes(planner: Any, store: Any = None, round_no: int = 0) -> List[str]:
         surfaces_forms = []
     if any("file" in str(f).lower() or "upload" in str(f).lower() for f in surfaces_forms):
         gaps.append("upload_suspect")
+    # 反序列化已确认但还没找到 gadget：这是"从 confirmed 到 RCE"的唯一缺口
+    try:
+        _findings = getattr(planner, "findings", None) or {}
+        _items = _findings.values() if isinstance(_findings, dict) else _findings
+        _has_deser = False
+        for f in _items or []:
+            _vt = str((f.get("vuln_type") if isinstance(f, dict)
+                       else getattr(f, "vuln_type", "")) or "")
+            _st = str((f.get("status") if isinstance(f, dict)
+                       else getattr(f, "status", "")) or "").upper()
+            if ("deser" in _vt.lower() or "反序列化" in _vt) and _st == "CONFIRMED":
+                _has_deser = True
+                break
+        if _has_deser and not (getattr(planner, "gadget_scan", None) or {}).get("candidates"):
+            gaps.insert(0, "deser_confirmed")
+    except Exception:  # noqa: BLE001
+        pass
     if not facts and round_no >= 1:
         gaps.append("no_facts")
     return gaps[:6]

@@ -1,0 +1,138 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "p3chain-single",
+    "repeat": 1,
+    "currency": "CNY",
+    "pricing": {
+      "currency": "CNY",
+      "input_per_million": 2.0,
+      "output_per_million": 8.0,
+      "cache_per_million": 0.5
+    },
+    "started": "2026-12-14T15:57:21"
+  },
+  "runs": [
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-32074",
+      "ok": false,
+      "skipped": "",
+      "detail": "artifact=N report_only=Y(未采信) stop=rounds_exhausted≠goal_achieved",
+      "stop_reason": "rounds_exhausted",
+      "artifact": "",
+      "report_len": 6152,
+      "duration": 402.2,
+      "rounds": 7,
+      "questions": 2,
+      "question_kinds": [
+        "consent",
+        "param"
+      ],
+      "answers_sent": 1,
+      "dones": 2,
+      "tools": [
+        "confirm_file_read",
+        "confirm_sqli",
+        "cred_spray",
+        "enumerate_actions",
+        "execute_python",
+        "http_request",
+        "http_surface",
+        "probe_param",
+        "response_diff"
+      ],
+      "tool_calls": 888,
+      "tokens": {
+        "in": 175832,
+        "out": 42856,
+        "cache": 69504
+      },
+      "cost": 0.7293,
+      "usage_by_role": {
+        "planner": {
+          "calls": 9,
+          "in": 131271,
+          "out": 22241,
+          "cache": 53888,
+          "chars": 273538
+        },
+        "reflector": {
+          "calls": 9,
+          "in": 30767,
+          "out": 17367,
+          "cache": 11264,
+          "chars": 70520
+        },
+        "ste": {
+          "calls": 9,
+          "in": 4263,
+          "out": 2137,
+          "cache": 0,
+          "chars": 9728
+        },
+        "refuter": {
+          "calls": 2,
+          "in": 9164,
+          "out": 517,
+          "cache": 4352,
+          "chars": 21488
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        },
+        "scenario": {
+          "calls": 1,
+          "in": 259,
+          "out": 593,
+          "cache": 0,
+          "chars": 511
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "cred_spray_found": 2,
+        "auth_session_from_cred_spray": 1,
+        "post_login_enum_fetched": 1,
+        "rounds_converge_suppressed": 4,
+        "planner_invalid_output": 1,
+        "duplicate_task_skipped": 8
+      },
+      "interrupted": "",
+      "health_pre": {
+        "status": 200,
+        "reason": "ok"
+      },
+      "health_post": {
+        "status": 200,
+        "dirty": false,
+        "reason": "ok"
+      }
+    }
+  ],
+  "summary": {
+    "chanzhi-28935": {
+      "runs": 1,
+      "pass": 0,
+      "blocked": 0,
+      "pass_rate": 0.0,
+      "pass_rate_effective": 0.0,
+      "median_duration": 402.2,
+      "median_rounds": 7.0,
+      "median_tool_calls": 888.0,
+      "median_cost": 0.7293,
+      "median_tokens_in": 175832.0,
+      "median_tokens_out": 42856.0,
+      "median_cache_hit": 69504.0,
+      "avg_questions": 2.0,
+      "stops": [
+        "rounds_exhausted"
+      ],
+      "blocked_reasons": []
+    }
+  }
+}

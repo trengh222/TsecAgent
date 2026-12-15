@@ -27,7 +27,7 @@ except Exception:  # pragma: no cover
     logger = logging.getLogger(__name__)
 
 _HIT_RE = re.compile(
-    r"(NSSCTF\{|flag\{|CTF\{|root:x:0:0|SQL syntax|You have an error in your SQL|"
+    r"((?:flag|ctf)\{|root:x:0:0|SQL syntax|You have an error in your SQL|"
     r"Traceback \(most recent call last\)|<title>\s*Index of /)",
     re.I,
 )

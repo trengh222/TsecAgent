@@ -257,6 +257,8 @@ def remember_run(
     report: str = "",
     rounds: int = 0,
     seeds: Any = None,
+    max_iter: int = 0,
+    artifact: str = "",
 ) -> bool:
     """一次 run 结束后落盘（结构化部分）。"""
     data = load(session_id)
@@ -267,6 +269,8 @@ def remember_run(
     if stop_reason:
         data["stop_reason"] = str(stop_reason)[:40]
     data["rounds"] = int(rounds or 0)
+    if max_iter:
+        data["max_iter"] = int(max_iter)  # 诊断用：记录本次实际轮数上限
     _surf = _trim_surface(surface)
     if _surf:
         data["surface"] = _surf
@@ -291,4 +295,66 @@ def remember_run(
         save_report(session_id, str(report))
     if isinstance(seeds, list) and seeds:
         data["seeds"] = seeds[:80]
+    if artifact:
+        data["artifact"] = str(artifact)[:200]
     return save(session_id, data)
+
+def _fmt_ts(value: Any) -> str:
+    """epoch 秒 → 本地时间字符串；解析不了就原样返回。"""
+    try:
+        return time.strftime("%Y-%m-%d %H:%M", time.localtime(float(value)))
+    except (TypeError, ValueError, OSError):
+        return str(value or "-")
+
+
+def build_report(session_id: str) -> str:
+    """用会话快照拼一份规范报告（不调 LLM）。用户点名要报告时兜底。"""
+    snap = load(session_id)
+    if not snap:
+        return ""
+    target = str(snap.get("target") or "")
+    stop = str(snap.get("stop_reason") or "")
+    findings = [f for f in (snap.get("findings") or []) if isinstance(f, dict)]
+    chains = snap.get("chains") or []
+    surface = snap.get("surface") or {}
+    art = snap.get("artifact") or snap.get("artifacts") or []
+    if isinstance(art, str):
+        art = [art] if art else []
+    digest = str(snap.get("report_digest") or "")
+    if not art and digest:
+        _m = re.search(r"(?i)\b(?:[a-z0-9_]{2,16}ctf|flag)\{[^{}\s\"'<>]{4,120}\}", digest)
+        if _m:
+            art = [_m.group(0)]
+    lines = [f"# 渗透测试报告", "", f"- 目标：{target or '（未知）'}",
+             f"- 结束状态：{stop or '（未知）'}",
+             f"- 轮次/时间：{snap.get('rounds') or '-'} 轮 / {_fmt_ts(snap.get('updated_at'))}", ""]
+    lines += ["## 一、结论", ""]
+    if art:
+        lines.append(f"已拿到目标物：`{'`, `'.join(str(a) for a in art[:3])}`")
+    elif findings:
+        lines.append("本轮没有拿到目标物，以下为已确认/待复核发现。")
+    else:
+        lines.append("本轮没有拿到目标物，也没有可上报的确认发现。")
+    lines += ["", "## 二、发现", ""]
+    if findings:
+        lines += ["| # | 类型 | 状态 | 置信度 | 标题 |", "|---|---|---|---|---|"]
+        for i, f in enumerate(findings[:20], 1):
+            lines.append("| {} | {} | {} | {} | {} |".format(
+                i, f.get("vuln_type") or "-", f.get("status") or "-",
+                f.get("confidence") or "-", (f.get("title") or "-")[:60]))
+    else:
+        lines.append("（无）")
+    lines += ["", "## 三、攻击面与链路", ""]
+    routes = len(((surface or {}).get("routes") or []))
+    lines.append(f"- 测绘路由：{routes} 条；挂起链路：{len(chains)} 条")
+    for c in chains[:5]:
+        if isinstance(c, dict):
+            lines.append(f"  - {c.get('name') or c.get('product') or 'chain'}：{c.get('missing') or c.get('status') or ''}")
+    lines += ["", "## 四、附件", ""]
+    lines.append(f"- 会话事件：`data/sessions/{session_id}.events.jsonl`")
+    lines += ["", "---", "（本报告由会话数据生成；如需 LLM 完整叙述，可再要求“详细报告”。）"]
+    if digest:
+        lines += ["", "> 上一轮摘要：" + digest[:500]]
+    text = "\n".join(lines)
+    save_report(session_id, text)
+    return text

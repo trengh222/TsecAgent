@@ -158,6 +158,12 @@ class MetaToolExecutor:
         self.tools = tools
         self.max_retries = max_retries
         self.timeout = timeout
+        # 写守卫：所有 http_request 写（含确定性路径）统一在这里过一遍。
+        # 由 ExecutorMixin._executor_node 按当前会话/计划器注入。
+        self.write_guard: Optional[Callable[[Dict[str, Any]], str]] = None
+        # P0：统一工具网关（持有同一 dict 引用，行为与旧路径一致）
+        from ...runtime.tool_gateway import ToolGateway
+        self.gateway = ToolGateway(tools, aliases=getattr(self, "_ARG_ALIASES", {}))
 
     async def execute(self, task: Dict[str, Any]) -> Dict[str, Any]:
         """执行工具调用
@@ -170,7 +176,7 @@ class MetaToolExecutor:
         """
         tool_name = task.get("tool")
         arguments = task.get("arguments", {})
-        tool_func = self.tools.get(tool_name)
+        tool_func = self.gateway.get(tool_name)
 
         if not tool_func:
             return {
@@ -184,9 +190,10 @@ class MetaToolExecutor:
         start_time = time.time()
 
         # 归一参数名并校验必填项：缺参直接回错误，不要把空参数丢给工具
-        filtered_args, arg_error = self._normalize_arguments(tool_name, tool_func, arguments)
+        filtered_args, arg_error = self.gateway.normalize(tool_name, arguments)
         if arg_error:
             logger.warning("tool_arguments_invalid", tool=tool_name, error=arg_error)
+            self.gateway.record(tool_name, False, 0, arg_error)
             return {
                 "success": False,
                 "tool": tool_name,
@@ -194,6 +201,23 @@ class MetaToolExecutor:
                 "execution_time": time.time() - start_time,
                 "attribution": {"level": "L1", "reason": "参数名不匹配（未执行）"},
             }
+
+        # 写守卫：http_request 的写操作统一在入口拦截（覆盖确定性路径）
+        if self.write_guard is not None and str(tool_name or "") == "http_request":
+            try:
+                _guard_reason = self.write_guard({"tool": tool_name, "arguments": dict(filtered_args)})
+            except Exception as _wge:  # noqa: BLE001
+                logger.error("write_guard_error", tool=tool_name, error=str(_wge)[:160])
+                _guard_reason = ""
+            if _guard_reason:
+                logger.warning("stored_sink_write_blocked", tool=tool_name,
+                               url=str(filtered_args.get("url") or "")[:120],
+                               source="gateway_hook")
+                self.gateway.record(tool_name, False, 0, _guard_reason)
+                return {"success": False, "tool": tool_name, "error": _guard_reason,
+                        "skipped_stored_sink": True,
+                        "execution_time": time.time() - start_time,
+                        "attribution": {"level": "L1", "reason": "存储型 sink 写入保护"}}
 
         # 创建重试装饰器
         retry_decorator = self._create_retry_decorator()
@@ -210,6 +234,7 @@ class MetaToolExecutor:
             raw_ref = _save_raw_output(tool_name, output)
             output = self._sanitize_output(tool_name, output)
             execution_time = time.time() - start_time
+            self.gateway.record(tool_name, True, int(execution_time * 1000))
 
             logger.info(
                 "Tool executed successfully",
@@ -228,6 +253,8 @@ class MetaToolExecutor:
 
         except asyncio.TimeoutError:
             execution_time = time.time() - start_time
+            self.gateway.record(tool_name, False, int(execution_time * 1000),
+                                f"timeout after {self.timeout}s")
             logger.error("Tool execution timeout", tool=tool_name, timeout=self.timeout)
 
             return {
@@ -240,6 +267,7 @@ class MetaToolExecutor:
 
         except Exception as e:
             execution_time = time.time() - start_time
+            self.gateway.record(tool_name, False, int(execution_time * 1000), str(e))
             logger.error("Tool execution failed", tool=tool_name, error=str(e))
 
             return {

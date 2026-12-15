@@ -1,0 +1,112 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "baseline2",
+    "repeat": 1,
+    "currency": "CNY",
+    "pricing": {
+      "currency": "CNY",
+      "input_per_million": 2.0,
+      "output_per_million": 8.0,
+      "cache_per_million": 0.5
+    },
+    "started": "2026-12-14T10:31:40"
+  },
+  "runs": [
+    {
+      "target": "chanzhi-28935",
+      "session": "ev-chanzhi-28935-53661",
+      "ok": false,
+      "skipped": "",
+      "detail": "artifact=N stop=rounds_exhausted≠goal_achieved",
+      "stop_reason": "rounds_exhausted",
+      "artifact": "",
+      "report_len": 147,
+      "duration": 46.1,
+      "rounds": 2,
+      "questions": 1,
+      "question_kinds": [
+        "consent"
+      ],
+      "answers_sent": 1,
+      "dones": 1,
+      "tools": [
+        "execute_shell",
+        "http_request",
+        "http_surface",
+        "probe_param"
+      ],
+      "tool_calls": 180,
+      "tokens": {
+        "in": 31569,
+        "out": 7972,
+        "cache": 19708
+      },
+      "cost": 0.1368,
+      "usage_by_role": {
+        "planner": {
+          "calls": 2,
+          "in": 25350,
+          "out": 4337,
+          "cache": 17404,
+          "chars": 52570
+        },
+        "reflector": {
+          "calls": 2,
+          "in": 5326,
+          "out": 3200,
+          "cache": 2304,
+          "chars": 12465
+        },
+        "ste": {
+          "calls": 2,
+          "in": 785,
+          "out": 434,
+          "cache": 0,
+          "chars": 1886
+        },
+        "directions": {
+          "calls": 1,
+          "in": 108,
+          "out": 1,
+          "cache": 0,
+          "chars": 190
+        }
+      },
+      "events": {
+        "framework_probe_done": 1
+      },
+      "interrupted": "",
+      "health_pre": {
+        "status": 200,
+        "reason": "ok"
+      },
+      "health_post": {
+        "status": 200,
+        "dirty": false,
+        "reason": "ok"
+      }
+    }
+  ],
+  "summary": {
+    "chanzhi-28935": {
+      "runs": 1,
+      "pass": 0,
+      "blocked": 0,
+      "pass_rate": 0.0,
+      "pass_rate_effective": 0.0,
+      "median_duration": 46.1,
+      "median_rounds": 2.0,
+      "median_tool_calls": 180.0,
+      "median_cost": 0.1368,
+      "median_tokens_in": 31569.0,
+      "median_tokens_out": 7972.0,
+      "median_cache_hit": 19708.0,
+      "avg_questions": 1.0,
+      "stops": [
+        "rounds_exhausted"
+      ],
+      "blocked_reasons": []
+    }
+  }
+}

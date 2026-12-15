@@ -30,6 +30,52 @@ from ..agents import AgentOrchestrator
 
 logger = structlog.get_logger(__name__)
 
+# 连接层失败（端口关闭/拒绝/超时）的判定。只在 HTTP 类结果上生效：成功响应头里
+# 也会出现 "connection: close"，所以必须同时看 status，避免把正常 200 判成掉线。
+_CONN_FAIL_RE = re.compile(
+    r"拒绝|refused|1006[01]|10013|10035|timed? ?out|超时|unreachable|"
+    r"failed to establish|max retries exceeded|getaddrinfo|no route",
+    re.I,
+)
+_HTTP_TOOLS = frozenset({
+    "http_request", "http_surface", "probe_param", "enumerate_actions",
+    "confirm_ssrf", "cred_spray", "browser_navigate",
+})
+
+
+def _is_http_result(result: Any) -> bool:
+    """工具结果是否是"对目标发 HTTP 请求"的那一类。"""
+    if not isinstance(result, dict):
+        return False
+    tool = str(result.get("tool") or "")
+    return tool in _HTTP_TOOLS or result.get("status") is not None
+
+
+def _connection_failed(result: Any) -> bool:
+    """结果是否是连接层失败（没有拿到任何 HTTP 状态码 + 错误文本像掉线）。"""
+    if not isinstance(result, dict):
+        return False
+    status = result.get("status")
+    if status not in (None, 0, "", "None"):
+        return False
+    txt = " ".join(
+        str(result.get(k) or "") for k in ("error", "output", "text", "body", "message")
+    )
+    return bool(_CONN_FAIL_RE.search(txt))
+
+
+
+def _report_requested(state) -> bool:
+    """用户这一轮是否点名要「报告」——只有点名时才跑完整报告生成。"""
+    parts = [str(getattr(state, "current_goal", "") or "")]
+    try:
+        parts += [str(x) for x in (getattr(state.planner, "steering", None) or [])]
+    except Exception:  # noqa: BLE001
+        pass
+    blob = " ".join(parts)
+    return bool(re.search(r"报告|report|导出|总结文档", blob, re.I))
+
+
 from .. import graph_support
 from ..chain import mark_suspended
 from ..graph_support import *
@@ -91,7 +137,32 @@ class ReflectorMixin:
             # 检查是否已经有确认的漏洞，如果有则减少重复测试
             has_confirmed_vulns = len(state.planner.confirmed_vulns) > 0
 
-            reflection = await self._generate_reflection(state, has_confirmed_vulns)
+            # P0-1：本轮全部成功、没有新增事实、也没有拿到目标物时，反思的增量信息≈0，
+            # 跳过 LLM 调用直接给最小反思（长跑每轮省 10~30s）。
+            _facts_added = 0
+            for _r in (state.current_results or []):
+                if not isinstance(_r, dict):
+                    continue
+                _fa = _r.get("facts_added")
+                _facts_added += len(_fa) if isinstance(_fa, list) else int(_fa or 0)
+            _can_skip = (
+                not failures
+                and _facts_added == 0
+                and int(getattr(state, "execution_round", 0) or 0) >= 2
+                and bool(getattr(state.planner, "hypotheses", None))
+                and not (state.planner.goal_artifact or {}).get("token")
+            )
+            if _can_skip:
+                logger.info("reflector_llm_skipped", round=state.execution_round,
+                            facts_added=0, results=len(state.current_results))
+                reflection = {
+                    "summary": "本轮任务全部成功，但没有新增事实或证据；按已登记的开放假设继续推进，不换方向。",
+                    "findings": [],
+                    "should_continue": True,
+                    "confidence": "low",
+                }
+            else:
+                reflection = await self._generate_reflection(state, has_confirmed_vulns)
             state.reflector.add_reflection(reflection)
             state.planner.latest_reflection = reflection
 
@@ -471,9 +542,13 @@ class ReflectorMixin:
                     state.reflector.stall_counter = 0  # 重置停滞计数
 
             # 目标已完成 → 标记退出（首轮不可能完成，强制忽略 LLM 的误判）
-            if reflection.get("goal_achieved") and state.execution_round >= 1:
+            _has_artifact = bool((getattr(state.planner, "goal_artifact", None) or {}).get("token"))
+            if reflection.get("goal_achieved") and state.execution_round >= 1 and _has_artifact:
                 state.should_continue = False
                 logger.info("goal_achieved", round=state.execution_round)
+            elif reflection.get("goal_achieved") and not _has_artifact:
+                reflection["goal_achieved"] = False
+                logger.info("goal_achieved_blocked_no_artifact", round=state.execution_round)
             else:
                 reflection["goal_achieved"] = False
 
@@ -604,6 +679,30 @@ class ReflectorMixin:
         return state
 
     def _should_continue(self, state: DeepAgentState) -> Literal["continue", "compress", "summarize", "end", "pause"]:
+
+        # 连接层失败（端口关闭/拒绝/超时）：不是"无漏洞"，单独停机。
+        # 2026-12-13 24310：实例中途下线，结果里的错误文本落在 text/output 里、
+        # 且一轮内混着本地工具结果，旧判定（只认 error/output 且要求全部结果失败）
+        # 没命中，白烧两轮。改为只看 HTTP 类结果，连续两轮全不可达即收尾。
+        _res = list(state.current_results or [])
+        if _res and not (state.planner.goal_artifact or {}).get("token"):
+            _http = [r for r in _res if _is_http_result(r)]
+            _bad = [r for r in _http if _connection_failed(r)]
+            if _http and len(_bad) == len(_http):
+                state.planner.unreachable_rounds = int(
+                    getattr(state.planner, "unreachable_rounds", 0) or 0) + 1
+                logger.warning("target_unreachable_round",
+                               round=state.execution_round,
+                               rounds=state.planner.unreachable_rounds,
+                               n=len(_http))
+                if state.planner.unreachable_rounds >= 2 or len(_http) >= 3:
+                    state.planner.stop_reason = "target_unreachable"
+                    logger.info("target_unreachable_stop",
+                                results=len(_http),
+                                rounds=state.planner.unreachable_rounds)
+                    return "summarize"
+            elif _http:
+                state.planner.unreachable_rounds = 0
         state = _normalize_state(state)
         if str(getattr(state.planner, "stop_reason", "") or "") == "no_threat_model":
             logger.error("no_threat_model_to_summarize",
@@ -656,7 +755,9 @@ class ReflectorMixin:
         # 因此用 >= 判断，确保实际执行 _plan_total 轮（而非提前一轮）。
         if state.execution_round >= min(_plan_total, self.max_iterations):
             # 已确认漏洞时优先判"目标达成"（历史 bug：成功读到 flag 仍报 blocked_by_user）
-            if state.planner.confirmed_vulns:
+            _art = getattr(state.planner, "goal_artifact", None) or {}
+            _art_ok = isinstance(_art, dict) and bool(_art.get("token"))
+            if state.planner.confirmed_vulns and _art_ok:
                 state.planner.stop_reason = _STOP_GOAL
                 logger.info("plan_rounds_exhausted_goal_achieved",
                             round=state.execution_round,
@@ -710,16 +811,26 @@ class ReflectorMixin:
             # confirmed 漏洞时不能报"目标达成"（2026-11-27 gate1 实测出现过
             # stop_reason=goal_achieved 但报告首句写"尚未拿到 flag"的自相矛盾）。
             # 降级为"在等用户/轮数用完"，让报告如实说明缺口。
-            _has_evidence = bool(state.planner.confirmed_vulns
-                                 or (state.planner.goal_artifact or {}).get("token"))
+            # 2026-12-11 24753 实测：有 1 条 confirmed 但没目标物，仍被判 goal_achieved。
+            # "拿到 flag"只能由机器目标物证明；confirmed 漏洞 ≠ 目标达成。
+            _has_artifact = bool((state.planner.goal_artifact or {}).get("token"))
+            _has_evidence = _has_artifact
             if not _has_evidence:
                 _q_pending = _pending_questions(state.planner)
                 _open_blk = _pending_blockers(state.planner)
                 _blocked_scn = any(str(s.get("status") or "") == "blocked"
                                    for s in (state.planner.scenarios or [])
                                    if isinstance(s, dict))
+                # 只有"确实有待答问题"才算等用户：open blocker 若没有对应的
+                # pending 问题（已被回答/自动收口/仅模型标记），不能判 blocked_by_user
+                # （2026-12-11 23831 实测：Q2 已 autoclose，收尾仍报 blocked_by_user）。
+                _open_blk_q2 = [b for b in (_open_blk or [])
+                                if str(b.get("question_id") or "")]
+                if _open_blk and not _open_blk_q2:
+                    logger.info("open_blockers_ignored_without_pending",
+                                count=len(_open_blk), round=state.execution_round)
                 state.planner.stop_reason = (_STOP_BLOCKED
-                                             if (_q_pending or _open_blk or _blocked_scn)
+                                             if (_q_pending or _open_blk_q2 or _blocked_scn)
                                              else _STOP_ROUNDS)
                 if state.planner.stop_reason == _STOP_BLOCKED and _q_pending:
                     # 模型主动说"不继续"但确实是卡在提问上：同样把链挂起，
@@ -1305,7 +1416,7 @@ class ReflectorMixin:
         try:
             from .. import brief as _bm
             _brief_mod = _bm
-            _use_brief = _bm.should_brief(state.planner)
+            _use_brief = (not _report_requested(state)) or _bm.should_brief(state.planner)
         except Exception as _eb0:  # noqa: BLE001
             _use_brief = False
             logger.warning("summarizer_brief_probe_failed", error=str(_eb0)[:120])

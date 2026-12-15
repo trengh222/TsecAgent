@@ -1,3 +1,4 @@
+import os
 # src/mcp/executors/PythonExecutor.py
 """
 Python 代码执行器 - 安全测试 AI Agent 专用环境
@@ -16,6 +17,7 @@ import sys
 import time
 import traceback
 import threading
+import tempfile
 import ast
 import hashlib
 import json
@@ -65,6 +67,7 @@ _PENTEST_MODULES: Set[str] = {
 
     # 数据处理
     "json", "xml", "yaml", "csv", "re", "struct",
+    "zipfile", "io", "pathlib", "codecs",
 
     # 纯标准库工具（生成 id / 遍历 / 字符串 / 类型标注）——实测把 uuid 拉黑后，
     # 模型一用它整轮任务直接失败（security_block），纯属自伤
@@ -134,6 +137,8 @@ _DANGEROUS_OPERATIONS = {
 _ALLOWED_PATHS = [
     Path("/tmp"),  # 临时文件
     Path("/var/tmp"),  # 临时文件
+    Path(tempfile.gettempdir()),  # 源码包解压/下载落点（Windows %TEMP%）
+    Path(os.environ.get("TEMP") or tempfile.gettempdir()),
     Path.cwd() / "output",  # 输出目录
     Path.cwd() / "logs",  # 日志目录
     Path.cwd() / "reports",  # 报告目录
@@ -509,6 +514,8 @@ class _SafeSubprocess:
     def _real_run(self, args, **kwargs):
         """实际执行"""
         import subprocess
+        if os.name == "nt" and "creationflags" not in kwargs:
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         return subprocess.run(args, **kwargs)
 
     Popen = run
@@ -724,6 +731,15 @@ class PythonExecutor:
             safe_globals["socket"] = self._safe_network.create_socket
 
         # 注入辅助工具
+        # 源码审计助手：下载/解压源码包后一次调用返回 sink/控制器/路由
+        try:
+            from deepagent.source_audit import audit_zip as _audit_zip
+            from deepagent.source_audit import read_snippet as _read_snippet
+            safe_globals["source_audit"] = _audit_zip
+            safe_globals["source_snippet"] = _read_snippet
+        except Exception:  # noqa: BLE001
+            pass
+
         safe_globals["print"] = lambda *args, **kwargs: None  # 会被覆盖
         safe_globals["_audit_log"] = self._audit
 
@@ -758,12 +774,22 @@ class PythonExecutor:
         # 审计文件访问
         self._audit(AUDIT_INFO, "file_access", {"path": file, "mode": mode})
 
-        # 检查模式
-        if any(m in mode for m in ["w", "a", "+", "x"]):
-            raise SecurityError(f"文件写入模式不被允许: {mode}")
-
-        # 检查路径
+        # 检查模式：只允许写系统临时目录（源码包下载/解压），其他位置仍然禁写
+        _write = any(m in mode for m in ["w", "a", "+", "x"])
         file_path = Path(file).resolve()
+        if _write:
+            import tempfile as _tf
+            _temps = [Path(_tf.gettempdir()).resolve()]
+            for _k in ("TEMP", "TMP"):
+                _v = os.environ.get(_k)
+                if _v:
+                    try:
+                        _temps.append(Path(_v).resolve())
+                    except Exception:
+                        pass
+            if not any(file_path == t or t in file_path.parents for t in _temps):
+                raise SecurityError(f"文件写入模式不被允许（仅限临时目录）: {mode}")
+
         allowed = False
 
         for allowed_path in _ALLOWED_PATHS:
@@ -1003,6 +1029,11 @@ class PythonExecutor:
         if control is not None:
             control["tid"] = threading.get_ident()
         try:
+            # Windows 下 /tmp 不存在：把常见临时路径映射到系统临时目录
+            import tempfile as _tf, os as _os2
+            if _os2.name == 'nt':
+                _tmpdir = _tf.gettempdir().replace('\\', '/')
+                code = str(code).replace('/tmp/', _tmpdir + '/').replace('\\tmp\\', _tmpdir + '/')
             compiled = compile(code, "<security_test>", "exec")
             exec(compiled, exec_globals)
             return None

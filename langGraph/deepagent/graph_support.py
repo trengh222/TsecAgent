@@ -873,7 +873,12 @@ def _history_of_goal(goal: str, max_len: int = 2000) -> str:
     marker = "【当前目标】"
     idx = goal.rfind(marker)
     if idx != -1:
-        return goal[:idx].strip()[:max_len]
+        from .history_guard import scrub_payloads
+        raw = goal[:idx].strip()
+        clean = scrub_payloads(raw)
+        if clean != raw:
+            logger.info("history_payload_scrubbed", removed=len(raw) - len(clean))
+        return clean[:max_len]
     return ""
 
 
@@ -1273,16 +1278,24 @@ def _apply_llm_questions(state: Any, raw: Any) -> Dict[str, int]:
     _queued = _cred_probe_queued(state)
     _defer_cred = bool(_hit) or _queued
     if _hit:
-        # 命中后不问：服务端已经拿到账号/会话，模型再问就是噪音（用户明确要求）。
+        # 命中后只丢"凭据类"提问；非凭据卡点（入口/参数/写文件）继续保留，
+        # 否则一旦拿到弱口令就再也不问，链卡住时用户收不到任何求助（2026-12-09 26231）。
         _items = [i for i in (raw if isinstance(raw, list) else []) if isinstance(i, dict)]
-        if _items:
+        _keep, _drop = [], []
+        for _it in _items:
+            _txt = str(_it.get("question") or "") + " " + str(_it.get("kind") or "")
+            (_drop if (str(_it.get("kind") or "") == "credential" or _is_credential_ask(_txt)) else _keep).append(_it)
+        if _drop:
             _closed = _autoclose_credential_questions(state, _hit)
-            logger.info("llm_questions_suppressed_after_cred_hit",
-                        dropped=len(_items), closed=_closed,
+            logger.info("llm_credential_questions_dropped",
+                        dropped=len(_drop), kept=len(_keep), closed=_closed,
                         round=int(getattr(state, "execution_round", 0) or 0) + 1)
-        return {"added": 0, "pending": len(_pending_questions(planner)),
-                "dup": 0, "capped": 0, "suppressed": len(_items)}
-    added = dup = capped = suppressed = 0
+        raw = _keep
+        if not raw:
+            return {"added": 0, "pending": len(_pending_questions(planner)),
+                    "dup": 0, "capped": 0, "suppressed": len(_drop)}
+    added = dup = capped = 0
+    suppressed = len(_drop) if _hit else 0
     for item in (raw if isinstance(raw, list) else []):
         if added >= _QUESTION_MAX_PER_ROUND:
             capped += 1
@@ -1382,6 +1395,8 @@ def _autoclose_credential_questions(state: Any,
             continue
         _is_cred = (str(q.get("kind") or "") == "credential"
                     or _is_credential_ask(str(q.get("question") or "")))
+        if not _is_cred:
+            continue  # 非凭据类卡点仍然有效，凭据命中不能把它作废
         if _is_cred:
             _answer = f"{_base}——服务端已自行解决这条卡点的前提，无需你回答"
         else:
@@ -1461,6 +1476,89 @@ def _goal_url_of(state: Any) -> str:
         return ""
 
 
+
+
+# 这些动作服务端自己能做（读源码/测绘/重放/构造 payload），不该向用户要前提。
+_SELF_SERVICE_HINTS = (
+    "确认版本", "路由语法", "测绘", "枚举", "探测", "解压", "下载", "审计",
+    "查看源码", "读取源码", "源码获取", "读源码", "尝试 rc e", "尝试rce",
+    "尝试 rce", "invokefunction", "多语言", "触发 debug", "构造", "重放",
+    "登录尝试", "验证会话", "读取文件", "查看配置", "查版本",
+)
+
+
+_SELF_SERVICE_PATTERNS = (
+    r"版本(识别|确认|检测|判定|获取)?",
+    r"语法族",
+    r"参数形态",
+    r"接口.{0,8}参数",
+    r"payload",
+    r"rce",
+    r"webshell",
+    r"命令(执行|注入)",
+    r"读\s*[A-Za-z0-9_./\\-]+\.(php|py|js|java|conf|env)\b",
+    r"源码|代码审计|静态审计|审计\s*\S*\.php",
+    r"定位\s*(flag|配置|入口|参数)",
+    r"测绘|指纹识别|路由(枚举|爆破|遍历)",
+)
+
+
+def _blocker_self_serviceable(txt: str) -> bool:
+    """卡点是否属于“服务端自己就能推进”的动作（源码/测绘/构造/重放/版本识别）。"""
+    low = str(txt or "").lower()
+    if not low:
+        return False
+    if any(k in low for k in _SELF_SERVICE_HINTS):
+        return True
+    for pat in _SELF_SERVICE_PATTERNS:
+        try:
+            if re.search(pat, low):
+                return True
+        except re.error:
+            continue
+    return False
+
+def _fallback_blocker_facts(planner: Any) -> list:
+    """把 facts 里的 URL 抽出来（源码包/接口是否已由服务端自己拿到）。"""
+    urls = []
+    for f in (getattr(planner, "facts", None) or []):
+        v = getattr(f, "value", None)
+        if v is None and isinstance(f, dict):
+            v = f.get("value")
+        if not isinstance(v, dict):
+            continue
+        u = str(v.get("url") or "").strip()
+        if u:
+            urls.append(u)
+    return urls
+
+
+def _fact_satisfies_blocker(planner: Any, ch: dict) -> bool:
+    """卡点是否已被事实满足：按卡点本身判断，不看 next 里顺带提到的词。
+
+    - 源码获取/下载/解压：有 zip 事实即满足；
+    - 源码审计/分析/读源码/方法体：必须已有审计结果（sinks/actions/gadgets），
+      仅有 zip 不算（2026-12-09 实测：zip 已下载仍被跳过，链停在"源码审计"）。
+    """
+    _blocked = str(ch.get("blocked_at") or "").lower()
+    urls = _fallback_blocker_facts(planner)
+    _has_zip = any(".zip" in u.lower() for u in urls)
+    if not _has_zip:
+        for h in (getattr(planner, "planning_history", None) or []):
+            blob = str(h).lower()
+            if re.search(r"\.(zip|tar\.gz|tgz|rar|7z)\b", blob) or "源码已下载" in blob:
+                _has_zip = True
+                break
+    if any(k in _blocked for k in ("审计", "代码审计", "分析源码", "读源码", "方法体", "sink", "gadget")):
+        _sa = getattr(planner, "source_audit", None) or {}
+        return bool(_sa.get("sinks") or _sa.get("actions") or _sa.get("gadgets"))
+    if any(k in _blocked for k in ("源码", "源码包", ".zip", "解压", "下载", "源码获取")):
+        return _has_zip
+    if any(k in _blocked for k in ("账号", "口令", "cookie", "登录", "登 录", "会话", "后台")):
+        return bool(getattr(planner, "credentials", None))
+    return False
+
+
 def _fallback_question_plan(kind: str, blocked_at: str, nxt: str,
                             target: str, goal_txt: str) -> Dict[str, Any]:
     """按卡点类型返回 (question, options, reason, next_step)。
@@ -1538,14 +1636,11 @@ def _fallback_questions(state: Any, max_new: int = 1) -> int:
     _probe_queued = _cred_probe_queued(state)
     _skip_credential = bool(_creds) or _probe_queued or _round_no <= 1
     if _creds:
-        # 凭据已经由弱口令工具拿到：用户已经不需要再提供任何前提，之前弹出去的
-        # 问题（不只是凭据类）全部自动收口，并且本轮起不再生成新问题。
-        # 2026-11-29 实测：命中后仍弹"file 参数怎么传"的兜底问题，用户被迫回答
-        # 一个服务端自己就能试出来的问题。
+        # 凭据到手后只收口"凭据类"问题；非凭据卡点（入口/参数/模板写文件）继续问，
+        # 否则有凭据就再也不提问，卡在链上时用户收不到任何求助（2026-12-09 26231 实测：
+        # blocked_at=模板写 webshell，却因 creds 存在一条问题都没发出去）。
         _closed = _autoclose_credential_questions(state, _creds[-1])
-        logger.info("questions_suppressed_after_cred_hit",
-                    closed=_closed, have_creds=True, round=_round_no)
-        return 0
+        logger.info("credential_questions_autoclosed", closed=_closed, round=_round_no)
     # 弱口令撞时间预算且没命中：服务端改成"问用户要凭据"，而不是下一轮再自动烧一遍。
     # 2026-12-03 线上靶场实测：1987 组字典被 220s 预算截到 450 组，两轮共 518 秒白跑。
     if getattr(planner, "cred_budget_hit", False) and not getattr(planner, "cred_budget_asked", False):
@@ -1589,6 +1684,28 @@ def _fallback_questions(state: Any, max_new: int = 1) -> int:
         goal_txt = str(ch.get("name") or cid or "该链")[:48]
         nxt = str(ch.get("next") or "").strip()
         _kind = _question_kind(blocked_at + " " + nxt)
+        if _fact_satisfies_blocker(planner, ch):
+            _sk = dict(getattr(planner, "fact_skip_counts", None) or {})
+            _sk[blocked_at] = int(_sk.get(blocked_at, 0)) + 1
+            planner.fact_skip_counts = _sk
+            if _sk[blocked_at] < 2:
+                logger.info("fallback_question_skipped_by_facts", round=_round_no,
+                            chain=cid[:24], blocked_at=blocked_at[:60],
+                            times=_sk[blocked_at])
+                continue
+            logger.info("fallback_question_forced_after_skips", round=_round_no,
+                        chain=cid[:24], blocked_at=blocked_at[:60],
+                        times=_sk[blocked_at])
+        # 自服务卡点（源码/测绘/构造/重放等）无论被判成哪类，都不该问用户：
+        # 版本识别、路由族判定、模板写文件这些服务端自己就能做（2026-12-11 实测：
+        # "ThinkPHP 版本识别"被当 param 问题问了用户，首轮就弹卡点）。
+        _blk_txt = blocked_at + " " + nxt
+        _ask_user_info = any(k in _blk_txt for k in ("参数名", "参数格式", "表单", "字段名", "字段"))
+        if (_kind in ("generic", "param") and not _ask_user_info
+                and _blocker_self_serviceable(_blk_txt)):
+            logger.info("fallback_question_skipped_self_service", round=_round_no,
+                        chain=cid[:24], blocked_at=blocked_at[:60], kind=_kind)
+            continue
         if _kind == "credential" and _skip_credential:
             logger.info("credential_question_skipped", round=_round_no,
                         have_creds=bool(_creds), blocked_at=blocked_at[:60])
@@ -2246,13 +2363,33 @@ def _force_recon_tasks(
     return kept, dropped
 
 
-def _task_is_core(task: Dict[str, Any]) -> bool:
-    """任务是不是链上的关键动作（新族额度用尽时优先放行）。"""
+def _task_is_core(task: Dict[str, Any], planner: Any = None) -> bool:
+    """任务是不是链上的关键动作（新族额度用尽时优先放行）。
+
+    除了工具名/描述关键词，再按"任务描述与链节点 next/blocked_at/name 的文本重叠"
+    判定：planner 生成的链节点动作描述常与模板文案一致，但未必含 _TASK_CORE_HINTS
+    里的词（2026-12-11 实测：ThinkPHP 版本识别任务不豁免，新族额度被普通探测占满）。
+    """
     blob = str(task.get("description") or "")
     tool = str(task.get("tool") or "")
     if tool in ("cred_spray", "known_chain", "http_surface"):
         return True
-    return any(h in blob for h in _TASK_CORE_HINTS)
+    if any(h in blob for h in _TASK_CORE_HINTS):
+        return True
+    if planner is None:
+        return False
+    chain_text = " ".join(
+        str(c.get(k) or "") for c in (getattr(planner, "chains", None) or [])
+        if isinstance(c, dict) for k in ("name", "next", "blocked_at", "goal")
+    )
+    if not chain_text:
+        return False
+    # 最长公共片段 ≥ 4 个字符即视为同一动作（中文描述通常足够区分）
+    for seg_len in range(min(12, len(blob)), 3, -1):
+        for i in range(0, len(blob) - seg_len + 1):
+            if blob[i:i + seg_len] in chain_text:
+                return True
+    return False
 
 
 def _grammar_gate(
@@ -2296,7 +2433,7 @@ def _grammar_gate(
     if len(introduced) < budget:
         info.update(consume=True, status="new_within_budget")
         return info
-    if _task_is_core(task) and core_used < core_quota:
+    if _task_is_core(task, planner) and core_used < core_quota:
         info.update(consume=True, core=True, status="core_exempt")
         return info
     info.update(

@@ -18,12 +18,26 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit, urljoin
 
+# 通用后台首页候选：不同框架/产品的后台主页路径差异很大（chanzhi 是
+# /admin.php?m=admin&f=index，ThinkPHP 脚手架常见 /admin/index，其它还有
+# /admin/home、/admin/dashboard）。候选只是"回访探测"，不依赖目标特征。
 _ADMIN_CANDIDATES = (
     "/admin.php?m=admin&f=index",
+    "/admin/index",
+    "/admin/index/index",
+    "/admin/home",
+    "/admin/main",
+    "/admin/dashboard",
+    "/admin/welcome",
+    "/admin/user/index",
+    "/admin/manage",
     "/admin/",
     "/manage/",
     "/console/",
     "/admin/index.php",
+    "/index/index",
+    "/home/index",
+    "/system/index",
 )
 
 
@@ -135,6 +149,12 @@ def verify_session(client: Any, base_url: str, session: str = "auth", *,
         else:
             entry["reason"] = f"status_{status}"
         tried.append(entry)
+    if tried and all(int(t.get("status") or 0) == 0 for t in tried):
+        return {"ok": False, "verified": False, "unreachable": True, "session": session,
+                "reason": "unreachable", "tried": tried,
+                "evidence": {"status": 0, "login_page": False},
+                "probe": ("目标不可达（连接错误/超时）：无法判断会话是否有效，"
+                          "请先确认目标可访问再重试，不要把它当成登录失败")}
     _reason = str((tried[-1] if tried else {}).get("reason") or "no_candidate")
     return {"ok": False, "verified": False, "session": session, "reason": _reason,
             "tried": tried,

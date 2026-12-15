@@ -8,6 +8,19 @@
 # confidence: high = 多份公开资料一致；medium = 单份公开分析；low = 推断
 
 products:
+  thinkphp:
+    aliases: [ThinkPHP, thinkphp, think-orm, tp6, tp5, TP6]
+    versions: ["6.x", "5.1.x", "5.0.x"]
+    chains:
+      - name: think-orm 反序列化 → 命令执行（Pivot/Model 链）
+        prereq: 参数进入 unserialize()（控制器把 POST 字段直接 unserialize 后写库/缓存，或 Cache::get/set 落了不可信值）
+        entry: 写入边与触发边由源码审计确定（常见形态：update/save/create 写入，list/detail/get 读取后触发）；不要凭示例路径直接写
+        sink: think\model\Pivot（或 Model 子类）反序列化 → __destruct(lazySave=true) → save() → getAttr → withAttr 里的可调用（exec/system/call_user_func）
+        payload_rule: 若读取端会遍历对象字段，序列化对象必须字段齐全（字段名以读取端源码为准）；只含单字段的最小探针会让读取端报错，并把存储基线写坏（后续读取永久 500）
+        evidence: 写入命令 `echo <标记> > <文件>` 后 payload 触发请求常返回 500（表名异常），但标记文件出现在 CWD（通常是 public/）并可被 GET 回读；空响应/500 不代表失败
+        confidence: high
+        source: phpggc think-orm 链（公开）+ 现场实测（写入→触发）
+
   chanzhi:
     aliases: [蝉知, chanzhi, 蝉知企业门户]
     versions: ["<=9.x"]
@@ -44,9 +57,9 @@ products:
         prereq: 后台 admin 会话（identity=admin）
         entry: /admin.php?m=ui&f=downloadtheme（theme 参数；同类 m=ui&f=installTheme、m=file&f=download）
         sink: 参数直接进入 file_get_contents → 原样返回文件内容
-        evidence: theme 传 safe64 编码的 /flag 或 ../../ 路径后响应体为文件原文（如 NSSCTF{...}）；未登录时返回登录跳转
+        evidence: theme 传编码后的绝对路径或穿越路径后响应体为文件原文（可含目标物）；未登录时返回登录跳转
         confidence: medium
-        source: 本靶场实测复现（蝉知 7.7，theme=L2ZsYWc 读到 /flag）
+        source: 现场实测（后台会话 + 编码参数）
 
   yzmcms:
     aliases: [YzmCMS, yzmcms, 云之梦]

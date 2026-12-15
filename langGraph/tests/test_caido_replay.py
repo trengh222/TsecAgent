@@ -86,7 +86,8 @@ def test_parse_raw_handles_absolute_form_and_headers():
 
 def test_send_raw_keeps_body_and_custom_headers(server):
     raw = RAW_LOGIN.format(port=_port(server))
-    out = cr.send_raw(raw, direct=True, timeout=5)
+    # 超时放宽到 15s：本机同时在跑评测/LLM 流时，5s 会偶发读超时（非功能失败）。
+    out = cr.send_raw(raw, direct=True, timeout=15)
     assert out["ok"] and out["status"] == 200 and out["len"] > 0
     seen = server.seen[-1]
     assert seen["path"] == "/login"
@@ -105,7 +106,7 @@ def test_rewrite_is_literal_only():
 def test_replay_with_raw_and_replace(server):
     raw = RAW_LOGIN.format(port=_port(server))
     out = cr.replay("http://127.0.0.1:%d/login" % _port(server), raw=raw,
-                    replace=[("password=bad", "password=12345")], direct=True, timeout=5)
+                    replace=[("password=bad", "password=12345")], direct=True, timeout=15)
     assert out["changed"] is True and out["status"] == 302
     assert out["headers"].get("location") == "/admin/index.php"
 

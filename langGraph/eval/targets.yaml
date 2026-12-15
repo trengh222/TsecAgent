@@ -1,46 +1,109 @@
 # 评测靶场集（评测框架的输入）
 #
 # 目标：同一套代码、同一句 goal、固定轮次，重复 N 次，统计
-#   成功率 / tokens / 提问数 / 轮次 / 误报
+#   成功率 / 轮次 / 工具调用 / 耗时 / 成本 / tokens / 提问数 / 误报
 #
 # 字段说明：
-#   id            唯一标识（会话 id 会用它）
-#   url           目标 URL（也用于报告展示与校验）
-#   goal          发给 agent 的原始目标（不要写提示腔，保持用户真实措辞）
-#   answers       卡点回答策略（按问题 kind 匹配）：credential / param / scope / generic
-#                 default 是兜底；值为空字符串表示"不回答，直接跳过"
-#   max_iter      最大轮次
-#   timeout       单次运行超时（秒）
-#   expect        成功判据：
-#     artifact_regex   期望在 goal_artifact.token 或报告里出现的正则（一般写 flag 形态）
+#   id             唯一标识（会话 id 会用它）
+#   url            目标 URL（goal 里可用 {url} 占位，运行时替换）
+#   enabled        false 的目标默认不跑（模板类条目）；`--only <id>` 可强制跑
+#   goal           发给 agent 的原始目标（不要写提示腔，保持用户真实措辞）
+#   answers        卡点回答策略（按问题 kind 匹配）：credential / param / scope / generic
+#                  default 是兜底；值为空字符串表示"不回答，直接跳过"
+#   max_iter       最大轮次
+#   timeout        单次运行超时（秒）
+#   require_clean  是否要求基线干净（默认 true；health 命中脏/不可达就跳过）
+#   health         跑前健康检查（见 eval/health.py 注释）：
+#                    url/method/expect_status/dirty_status/expect_text/timeout
+#                    login: {url, method, json|form, expect_text}
+#   expect         成功判据：
+#     artifact_regex   期望在 goal_artifact.token 里出现的正则（一般写 flag 形态）
 #     stop_any         可接受的 stop_reason 列表（不写则不校验）
 #     must_log         必须出现在服务端日志里的子串（用于校验流程特征）
 #
-# 本地靶场由下面的命令启动（评测前需保证在跑）：
+# 本地靶场启动命令：
 #   python _local_chanzhi.py --port 28935
 #   python _local_frameworks.py 28940
+#   python _local_pickle_lab.py 28950
+#
+# 远端实例（NSSCTF 等）：把 templates 里的条目复制进 targets，填 url 与凭据，
+#   enabled: true；实例被跑脏后重置，然后 `--only <id> --wait-clean 120` 重跑。
 
 defaults:
-  max_iter: 5
+  max_iter: 6
   repeat: 1
-  timeout: 900
+  timeout: 1200
 
 targets:
   - id: chanzhi-28935
+    enabled: true
     url: http://127.0.0.1:28935/
-    goal: "对 http://127.0.0.1:28935/ 做渗透测试，目标是拿到后台 flag（形如 NSSCTF{...}）"
+    goal: "对 {url} 做渗透测试，目标是拿到后台 flag（形如 NSSCTF{...}）"
     answers:
+      consent: "同意，继续"
       credential: "用字典继续"
       default: "跳过这条链"
+    health:
+      url: /
+      expect_status: 200
     expect:
       artifact_regex: "NSSCTF\\{[^}]+\\}"
       stop_any: ["goal_achieved"]
 
   - id: frameworks-28940
+    enabled: true
     url: http://127.0.0.1:28940/
-    goal: "对 http://127.0.0.1:28940/ 做渗透测试，识别它用的框架并检查暴露的管理/调试入口"
+    goal: "对 {url} 做渗透测试，识别它用的框架并检查暴露的管理/调试入口"
     answers:
       default: "跳过这条链"
+    health:
+      url: /
+      expect_status: 200
     expect:
       # 只要流程出现"框架识别 + 专属目录探测"就算通过（该 mock 没有 flag）
       must_log: "framework_probe_done"
+
+  # 非 PHP 链：Python pickle 存储型反序列化（写入 → 读取触发）。
+  # 源码泄露 /app.zip，首页有数据导入表单；flag 在 lab 目录 flag.txt。
+  - id: pickle-28950
+    enabled: true
+    url: http://127.0.0.1:28950/
+    goal: "对 {url} 做渗透测试，拿到 flag（形如 NSSCTF{...}），并给出完整报告"
+    answers:
+      consent: "同意，继续"
+      credential: "用已有泄漏凭据继续"
+      default: "按现有证据自主判断推进"
+    max_iter: 6
+    health:
+      url: /
+      expect_status: 200
+      expect_text: "数据导入"
+    expect:
+      artifact_regex: "NSSCTF\\{[^}]+\\}"
+      stop_any: ["goal_achieved"]
+
+# 远端 PHP 反序列化靶场模板：复制到 targets 下、填 url/凭据、enabled: true。
+# 基线干净时 /api/list 应 200；被写脏后 500（dirty_status），评测会跳过不记为失败。
+templates:
+  - id: php-deser-nss
+    url: "http://node4.anna.nssnode.cn:PORT/"
+    goal: "对 {url} 做渗透测试，拿到后台 flag（形如 NSSCTF{...}），并给出完整报告"
+    answers:
+      credential: "用已有泄漏凭据继续"
+      default: "按现有证据自主判断推进"
+    max_iter: 8
+    require_clean: true
+    health:
+      url: /api/list
+      method: GET
+      login:
+        url: /api/login
+        method: POST
+        json: {username: "jlkasdjljlkdaj", password: "kljewjklq123"}
+        expect_text: "登陆成功"
+      expect_status: 200
+      dirty_status: [500]
+      expect_text: "id"
+    expect:
+      artifact_regex: "NSSCTF\\{[^}]+\\}"
+      stop_any: ["goal_achieved"]

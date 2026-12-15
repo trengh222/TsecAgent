@@ -343,15 +343,18 @@ def _release_task(session_id: str, task: "asyncio.Task") -> None:
 
 
 def _coerce_max_iterations(raw) -> int:
-    """把客户端传来的轮数收敛到 [1, 50]，非法值退回默认 10。
+    """把客户端传来的轮数收敛到 [1, 50]，非法值退回默认 8。
 
     旧实现 `min(int(...), 50)` 没包 try：前端传 "abc" 会抛 ValueError，
     直接把 WebSocket 连接打掉。
+
+    默认从 3 提到 8：12/8 的提前截断就是前端 select 默认 3 被原样接受
+    （3 轮打不完源码审计+链推进）。显式传 1~2 仍尊重用户选择。
     """
     try:
         value = int(raw)
     except (TypeError, ValueError):
-        return 10
+        return 8
     return max(1, min(value, 50))
 
 
@@ -447,7 +450,7 @@ def _probe_param_tool(client):
     判定软 404。这个工具把变体矩阵变成一次调用，用"状态码 + 长度差 + flag/报错特征"
     给结论，而不是让模型逐轮猜。
     """
-    async def _call(url: str, param: str, value: str, method: str = "GET",
+    async def _call(url: str, param: str, value: str = "", method: str = "GET",
                     session: str = None, extra: dict = None,
                     baseline_len: int = 0, max_variants: int = 8,
                     raw: str = "", baseline_raw: str = "") -> dict:
@@ -461,7 +464,7 @@ def _probe_param_tool(client):
                          baseline_raw=str(baseline_raw or ""),
                          max_variants=int(max_variants or 8))
         else:
-            fn = partial(param_probe.probe, client, url, param, value,
+            fn = partial(param_probe.probe, client, url, param, value or "",
                          method=method, session=session or "", extra=extra,
                          baseline_len=int(baseline_len or 0),
                          max_variants=int(max_variants or 8))
@@ -588,6 +591,32 @@ def _login_session_tool(client):
     return _call
 
 
+def _inject_tool(client, kind: str):
+    """注入类确证工具工厂：confirm_cmdi / confirm_ssti / confirm_xss / confirm_redirect。
+
+    与 _confirm_tool 一样必须写显式参数签名（MetaExecutor 会按签名过滤参数）。
+    """
+    from deepagent import confirm as _confirm
+
+    async def _call(url: str = "", param: str = "", value: str = "1",
+                    method: str = "GET", session: str = "") -> dict:
+        loop = asyncio.get_running_loop()
+        from functools import partial
+        fn_map = {
+            "cmdi": _confirm.confirm_cmdi,
+            "ssti": _confirm.confirm_ssti,
+            "xss": _confirm.confirm_xss,
+            "redirect": _confirm.confirm_redirect,
+        }
+        fn = partial(fn_map[kind], client, str(url or ""), str(param or ""),
+                     method=str(method or "GET"), session=str(session or ""))
+        out = await loop.run_in_executor(None, fn)
+        if isinstance(out, dict):
+            out["render"] = _confirm.render(out)
+        return out
+    return _call
+
+
 def _confirm_tool(client, kind: str):
     """确证工具工厂：confirm_file_read / confirm_sqli / confirm_idor / confirm_upload。
 
@@ -602,7 +631,11 @@ def _confirm_tool(client, kind: str):
     async def _call(url: str = "", param: str = "", value: str = "/flag",
                     method: str = "GET", session: str = "", session_auth: str = "auth",
                     session_anon: str = "", baseline_url: str = "", field: str = "file",
-                    max_variants: int = 8) -> dict:
+                    max_variants: int = 8, write_url: str = "",
+                    write_param: str = "data", payload: str = "",
+                    mode: str = "object", marker: str = "",
+                    username: str = "", password: str = "",
+                    login_url: str = "", freeze: bool = False) -> dict:
         loop = asyncio.get_running_loop()
         from functools import partial
         if kind == "file_read":
@@ -611,6 +644,15 @@ def _confirm_tool(client, kind: str):
                          method=str(method or "GET"), session=str(session or ""),
                          baseline_url=str(baseline_url or ""),
                          max_variants=int(max_variants or 8))
+        elif kind == "deser":
+            fn = partial(_confirm.confirm_deser, client, str(url or ""),
+                         str(param or ""), write_url=str(write_url or ""),
+                         write_param=str(write_param or "data"),
+                         method=str(method or "POST"), session=str(session or ""),
+                         payload=str(payload or ""), mode=str(mode or "object"),
+                         marker=str(marker or ""),
+                         username=str(username or ""), password=str(password or ""),
+                         login_url=str(login_url or ""), freeze=bool(freeze))
         elif kind == "sqli":
             fn = partial(_confirm.confirm_sqli, client, str(url or ""),
                          str(param or ""), method=str(method or "GET"),
@@ -628,6 +670,88 @@ def _confirm_tool(client, kind: str):
         if isinstance(out, dict):
             out["render"] = _confirm.render(out)
         return out
+    return _call
+
+
+def _jwt_tool(client):
+    """JWT 弱校验确证：alg=none 重签后访问受保护页成功才确认。"""
+    from deepagent import confirm as _confirm
+
+    async def _call(url: str = "", token: str = "", header: str = "Authorization",
+                    scheme: str = "Bearer ", protected_url: str = "",
+                    session: str = "") -> dict:
+        loop = asyncio.get_running_loop()
+        from functools import partial
+        fn = partial(_confirm.confirm_jwt, client, str(url or ""), str(token or ""),
+                     header=str(header or "Authorization"),
+                     scheme=str(scheme if scheme is not None else "Bearer "),
+                     protected_url=str(protected_url or ""),
+                     session=str(session or ""))
+        out = await loop.run_in_executor(None, fn)
+        if isinstance(out, dict):
+            out["render"] = _confirm.render(out)
+        return out
+
+    return _call
+
+
+def _gadget_scan_tool():
+    """gadget_scan：反序列化确认后，从源码里扫「魔术方法 → 危险调用」的 POP 候选。
+
+    只读源码，不碰目标；输出类名/入口/sink/可控属性/候选 payload。
+    真正的利用验证由 confirm_deser(payload=...) 完成，证据只认回显。
+    """
+
+    async def _call(root: str = "", limit: int = 8, command: str = "id",
+                    paths: list = None, language: str = "auto") -> dict:
+        from deepagent import gadget as _gadget
+        loop = asyncio.get_running_loop()
+        from functools import partial
+        r = await loop.run_in_executor(None, partial(
+            _gadget.scan, str(root or ""), limit=int(limit or 8),
+            command=str(command or "id"),
+            paths=[str(p) for p in (paths or []) if str(p)],
+            language=str(language or "auto")))
+        if isinstance(r, dict):
+            logger.info("gadget_scan", root=str(root)[-60:], ok=bool(r.get("ok")),
+                        total=str(r.get("total") or 0),
+                        candidates=[c.get("class") for c in (r.get("candidates") or [])][:6])
+        return r
+
+    return _call
+
+
+def _code_audit_scan_tool():
+    """code_audit_scan：审计本地源码（zip/目录）里的 PHP/Python 危险 sink，只读。"""
+
+    async def _call(root: str = "", limit: int = 12, paths: list = None,
+                    languages: list = None) -> dict:
+        from deepagent import audit as _audit
+        loop = asyncio.get_running_loop()
+        from functools import partial
+        r = await loop.run_in_executor(None, partial(
+            _audit.scan, str(root or ""), limit=int(limit or 12),
+            paths=[str(p) for p in (paths or []) if str(p)],
+            languages=[str(x) for x in (languages or []) if str(x)] or None))
+        logger.info("code_audit_scan", root=str(root)[-60:], ok=bool(r.get("ok")),
+                    total=str(r.get("total") or 0),
+                    candidates=[c.get("vuln_class") for c in (r.get("candidates") or [])][:6])
+        return r
+
+    return _call
+
+
+def _list_subagent_skills_tool():
+    """list_subagent_skills：列出可派发的动态子代理技能名与说明。"""
+
+    def _call() -> dict:
+        from deepagent.subagents import skill_registry as _skills
+        rows = _skills.load_all()
+        return {"ok": True,
+                "skills": [{"name": s["name"], "description": s["description"],
+                            "tools": s.get("tools") or []} for s in rows],
+                "render": _skills.catalog() or "没有可用技能"}
+
     return _call
 
 
@@ -765,14 +889,6 @@ def _filter_profile_tool(client):
     return _call
 
 
-def _known_chain_tool():
-    """known_chain：离线已知链情报（不发请求）。"""
-    async def _call(product: str, version: str = "", limit: int = 5) -> dict:
-        from deepagent.knowledge.known_chains import lookup
-        return lookup(product, version=version, limit=limit)
-    return _call
-
-
 def _http_history_tool(history):
     """http_history：只读列 Caido 历史流量。"""
     async def _call(limit: int = 20, host: str = "", method: str = "",
@@ -796,6 +912,56 @@ def _http_history_detail_tool(history):
         fn = partial(history.get, id, include_body=include_body)
         return await loop.run_in_executor(None, fn)
     return _call
+
+
+def _think_tool():
+    """In-band planning: record a thought without touching the target."""
+
+    def _call(thought: str = "", next_step: str = "") -> dict:
+        text = (thought or "").strip()
+        if not text:
+            return {"ok": False, "error": "thought 为空"}
+        return {
+            "ok": True,
+            "thought": text[:1200],
+            "next_step": (next_step or "").strip()[:400],
+            "note": "已记录思考；下一步请直接调用工具验证，不要只输出文字。",
+        }
+
+    return _call
+
+
+def _spawn_agent_tool():
+    def _spawn(agent: str = "deser", goal: str = "", steps: list = None,
+               success: str = "", parent: str = "", skills: list = None) -> dict:
+        """派发一个子代理独立执行（它有自己的轮次和预算，下一轮优先跑）。agent 取 deser/auth/recon/source/deser/file/access/injection/rce/code_audit 或自定义名；goal 写清要它完成什么；steps 可选，给你已拆好的具体工具调用（[{"tool":"execute_python","arguments":{"code":"..."}}]，仅该代理工具集内的会执行）；success 写验收标准；失败重派时 parent 填旧 spec id；skills 可选（先 list_subagent_skills 看清单，最多 5 个），给了就创建 LLM 驱动的动态代理。"""
+        return {
+            "ok": True,
+            "spawned": True,
+            "agent": (agent or "deser").strip(),
+            "goal": goal or "",
+            "skills": skills or [],
+            "note": "已派发；下一轮优先执行，用 wait_agents 查看进度与结论",
+        }
+
+    return _spawn
+
+
+def _wait_agents_tool():
+    def _wait(agent: str = "") -> dict:
+        """查看子代理会话状态：status/rounds/steps/findings/最近一步；agent 留空看全部。"""
+        return {"ok": True, "agents": [],
+                "note": "由 executor 拦截并读取 planner.agent_sessions"}
+
+    return _wait
+
+
+def _finish_scan_tool():
+    def _finish(summary: str = "") -> dict:
+        """请求收尾：提交最终报告要点，结束本次扫描。确认没有未覆盖的高价值入口时用它。"""
+        return {"ok": True, "finished": True, "summary": summary or ""}
+
+    return _finish
 
 
 def _build_tools(executors: dict) -> dict:
@@ -825,14 +991,26 @@ def _build_tools(executors: dict) -> dict:
         "flow_query":           _flow_query_tool(),
         "response_diff":        _response_diff_tool(py.http),
         "skill_get":            _skill_get_tool(),
+        "think":                _think_tool(),
+        "gadget_scan":          _gadget_scan_tool(),
+        "code_audit_scan":      _code_audit_scan_tool(),
+        "spawn_agent":          _spawn_agent_tool(),
+        "wait_agents":          _wait_agents_tool(),
+        "finish_scan":          _finish_scan_tool(),
+        "list_subagent_skills": _list_subagent_skills_tool(),
         "confirm_file_read":    _confirm_tool(py.http, "file_read"),
         "confirm_sqli":         _confirm_tool(py.http, "sqli"),
         "confirm_idor":         _confirm_tool(py.http, "idor"),
         "confirm_upload":       _confirm_tool(py.http, "upload"),
+        "confirm_deser":        _confirm_tool(py.http, "deser"),
+        "confirm_cmdi":         _inject_tool(py.http, "cmdi"),
+        "confirm_ssti":         _inject_tool(py.http, "ssti"),
+        "confirm_jwt":          _jwt_tool(py.http),
+        "confirm_xss":          _inject_tool(py.http, "xss"),
+        "confirm_redirect":     _inject_tool(py.http, "redirect"),
         "framework_probe":      _framework_probe_tool(py.http),
         "webshell_exec":        _webshell_exec_tool(py.http),
         "filter_profile":       _filter_profile_tool(py.http),
-        "known_chain":          _known_chain_tool(),
         "knowledge_search":     kn.search,
         "knowledge_get_detail": kn.get_detail,
         "knowledge_save":       kn.save,
@@ -1415,7 +1593,9 @@ async def websocket_endpoint(websocket: WebSocket, session_id: str):
                     continue
 
                 thread_id = (msg.get("thread_id") or "").strip() or session_id
-                max_iter = _coerce_max_iterations(msg.get("max_iterations", 10))
+                max_iter = _coerce_max_iterations(msg.get("max_iterations", 8))
+                logger.info("max_iter_resolved", session_id=session_id, max_iter=max_iter,
+                            requested=msg.get("max_iterations"))
 
                 # 构建携带历史记忆的完整 goal
                 # 先把磁盘上的回答/授权回灌进会话内存——否则服务重启后
@@ -1543,6 +1723,7 @@ _STOP_LABEL = {
     "coverage_complete": "覆盖完成",
     "rounds_exhausted": "轮数耗尽",
     "goal_achieved": "目标达成",
+    "target_unreachable": "目标不可达（端口关闭/拒绝）",
 }
 
 
@@ -1950,8 +2131,12 @@ _FFUF_PATHS = [
     "upload", "uploads", "db", "phpmyadmin", "console", "static", "src", "test",
     "dev", "docs", "swagger", "actuator", ".env", "env", ".svn", "wp-admin",
     "shell", "tmp", "data", "assets", "image", "images", "file", "download",
-    "source", "www.zip", "backup.zip", "readme", "README.md", "node_modules",
+    "source", "backup", "readme", "README.md", "node_modules",
     "vendor", "composer.json", ".git/config", "web", "app", "main", "include",
+    # 归档名干：配合 dirsearch 的 -e zip,tar.gz,bak,sql 组合出 www.zip/site.zip/
+    # backup.tar.gz 等常见源码包名（dirsearch 会对每个词逐一追加扩展名）
+    "www", "wwwroot", "site", "site1", "webroot", "html", "public_html",
+    "dump", "code", "sourcecode", "src.zip", "www.zip", "backup.zip",
 ]
 
 
@@ -2358,18 +2543,23 @@ async def _run_dirsearch_seeds(url: str) -> list:
     base = f"{p.scheme}://{p.hostname}" + (f":{p.port}" if p.port else "") + "/"
 
     import tempfile
-    wl_path = tempfile.NamedTemporaryFile(suffix=".txt", delete=False).name
     out_path = tempfile.NamedTemporaryFile(suffix=".json", delete=False).name
+    _native = Path(__file__).resolve().parents[1] / ".vendor" / "dirsearch" / "db" / "dicc.txt"
+    wl_path = ""
     try:
-        if not _build_ffuf_wordlist(wl_path):
-            return []
+        if _native.is_file():
+            wl_path = str(_native)          # 原生字典（旧版 143KB，约 4k 词）
+        else:
+            wl_path = tempfile.NamedTemporaryFile(suffix=".txt", delete=False).name
+            if not _build_ffuf_wordlist(wl_path):
+                return []
         prof = await asyncio.to_thread(_soft_404_profile, base)
         # 注意：不给 dirsearch 传 --exclude-sizes。按响应长度预过滤会在扫描器层面
         # 直接吞掉"尺寸恰好等于兜底页"的命中——那正是软 404 站点的全部路径，
         # 也是用户明确要求保留的确定性枚举结果。是否兜底页统一由 annotate 标注。
         cmd = prefix + [
             "-u", base, "-w", wl_path, "-q", "--no-color", "--random-agent",
-            "--timeout=8", "--threads=12", "--max-time=60",
+            "--timeout=8", "--threads=20", "--max-time=150",
             "-x", "404", "-O", "json", "-o", out_path,
         ]
         # vendored dirsearch 的依赖（defusedcsv/requests/...）在 .vendor/，
@@ -2868,14 +3058,35 @@ async def _run_passive_seeds(url: str) -> list:
     return seeds
 
 
-async def _run_lanes(coros: list, budget: float, stage: str) -> list:
+async def _run_lanes(coros: list, budget: float, stage: str, timeouts: dict | None = None) -> list:
     """并发跑一组预扫通道，最多等 budget 秒，超时的通道取消并当作空结果。
 
     `gather(return_exceptions=True)` 只兜"抛错"，兜不住"卡住"：nuclei 撞上挂起
     的服务、nmap 扫一个大网段，都能跑十几分钟，把整轮任务堵在 scan_start 上，
     用户看到的只是"一直在扫描"。这里给整体设上限，到点用已完成的部分继续。
     """
-    tasks = [asyncio.ensure_future(c) for c in coros]
+    task_timeout = float(os.environ.get("PRESCAN_LANE_TIMEOUT", "25") or 25)
+    heavy_timeout = float(os.environ.get("PRESCAN_HEAVY_TIMEOUT", "120") or 120)
+
+    async def _one(idx: int, coro) -> list:
+        _t = time.monotonic()
+        _to = float((timeouts or {}).get(idx) or (heavy_timeout if idx in (timeouts or {}) else task_timeout))
+        try:
+            return await asyncio.wait_for(coro, timeout=_to)
+        except asyncio.TimeoutError:
+            logger.warning("prescan_lane_timeout", stage=stage, lane=idx,
+                           timeout=round(_to, 1), elapsed=round(time.monotonic() - _t, 1))
+            return []
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("prescan_lane_error", stage=stage, lane=idx,
+                           error=str(exc)[:160], elapsed=round(time.monotonic() - _t, 1))
+            return []
+        finally:
+            _el = time.monotonic() - _t
+            if _el >= 8:
+                logger.info("prescan_lane_slow", stage=stage, lane=idx, elapsed=round(_el, 1))
+
+    tasks = [asyncio.ensure_future(_one(i, c)) for i, c in enumerate(coros)]
     if not tasks:
         return []
     done, pending = await asyncio.wait(tasks, timeout=budget)
@@ -3249,7 +3460,8 @@ async def _run_prescan(url: str) -> list:
         _run_surface_inventory(url),
         _run_framework_seeds(url),
         _run_admin_probe(url),
-    ], budget=min(_PRESCAN_WAVE1, _PRESCAN_BUDGET), stage="wave1")
+    ], budget=min(_PRESCAN_WAVE1, _PRESCAN_BUDGET), stage="wave1",
+       timeouts={0: None, 1: None, 2: 160, 3: None, 4: None, 10: None})
     (nuclei_seeds, ffuf_seeds, dirsearch_seeds, httpx_seeds, katana_seeds,
      js_seeds, caido_seeds, passive_seeds, subfinder_seeds, gau_seeds, naabu_ports,
      surface_seeds, framework_seeds, admin_seeds) = wave1
@@ -3282,7 +3494,7 @@ async def _run_prescan(url: str) -> list:
     wave2 = await _run_lanes([
         _run_dnsx_seeds(domain, sub_names) if domain and not _is_ip else _no_seeds(),
         _run_nmap_seeds(url, _nm_ports) if host else _no_seeds(),
-    ], budget=_wave2_budget, stage="wave2")
+    ], budget=_wave2_budget, stage="wave2", timeouts={0: None, 1: None})
     dnsx_seeds, nmap_seeds = wave2
     dnsx_seeds = dnsx_seeds if isinstance(dnsx_seeds, list) else []
     nmap_seeds = nmap_seeds if isinstance(nmap_seeds, list) else []
@@ -3787,6 +3999,8 @@ async def _run_agent(
                         else ""),
                 rounds=int(_sget(last_state, "execution_round", 0) or 0) if last_state is not None else 0,
                 seeds=scan_seeds,
+                max_iter=int(max_iter or 0),
+                artifact=str(((_sget(_pl2, "goal_artifact", {}) or {}).get("token") or "")) if _pl2 is not None else "",
             )
             logger.info("session_state_saved", session_id=session_id,
                         routes=len(_surf2.get("routes") or []),
@@ -3839,6 +4053,11 @@ async def _run_agent(
             logger.warning("agent_stream_ws_disconnected", session_id=session_id, error=_err[:100])
         else:
             logger.error("agent_stream_error", session_id=session_id, error=_err)
+            try:
+                import traceback as _tb
+                logger.error("agent_stream_error_tb", tb=str(_tb.format_exc())[-3000:])
+            except Exception:
+                pass
             await send({
                 "type": "error",
                 "message": f"Agent执行错误: {_err}"

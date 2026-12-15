@@ -19,6 +19,16 @@ import os
 import re
 import shlex
 import subprocess
+
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _sub_run(args, **kw):
+    """subprocess.run 的封装：Windows 下不弹控制台窗口。"""
+    if _NO_WINDOW and "creationflags" not in kw:
+        kw["creationflags"] = _NO_WINDOW
+    return subprocess.run(args, **kw)
+
 import sys
 import tempfile
 import threading
@@ -112,7 +122,7 @@ def parse_sentinel_output(output: str, sentinel: str) -> Optional[Tuple[int, str
 def _check_tmux() -> bool:
     """检查系统是否安装了 tmux。"""
     try:
-        r = subprocess.run(["tmux", "-V"], capture_output=True, timeout=3)
+        r = _sub_run(["tmux", "-V"], capture_output=True, timeout=3)
         return r.returncode == 0
     except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
         return False
@@ -121,7 +131,7 @@ def _check_tmux() -> bool:
 def _check_powershell() -> bool:
     """检查 Windows PowerShell 是否可用。"""
     try:
-        r = subprocess.run(
+        r = _sub_run(
             ["powershell", "-NoProfile", "-NonInteractive",
              "-Command", "$PSVersionTable.PSVersion.Major"],
             capture_output=True, text=True, timeout=20,
@@ -151,7 +161,7 @@ class TmuxSession:
         会话名称格式：da_{8位随机hex}，例如 da_3f7a9c12。
         """
         session_id = f"da_{uuid.uuid4().hex[:8]}"
-        subprocess.run(
+        _sub_run(
             ["tmux", "new-session", "-d", "-s", session_id, "-x", "220", "-y", "50"],
             check=True,
             capture_output=True,
@@ -170,7 +180,7 @@ class TmuxSession:
         cmd = ["tmux", "send-keys", "-t", session_id, keys]
         if enter:
             cmd.append("Enter")
-        subprocess.run(cmd, check=True, capture_output=True)
+        _sub_run(cmd, check=True, capture_output=True)
 
     def clear_pane(self, session_id: str) -> None:
         """清空窗格可见内容与滚动历史，防止上条命令输出残留到本次采集。
@@ -181,14 +191,14 @@ class TmuxSession:
           2. 再 ``clear-history``：清空刚才被推入的滚动历史。
         若顺序颠倒，clear-history 先清空后 C-l 又会把旧可见内容推回滚动历史。
         """
-        subprocess.run(["tmux", "send-keys", "-t", session_id, "C-l"],
+        _sub_run(["tmux", "send-keys", "-t", session_id, "C-l"],
                        capture_output=True)
-        subprocess.run(["tmux", "clear-history", "-t", session_id],
+        _sub_run(["tmux", "clear-history", "-t", session_id],
                        capture_output=True)
 
     def interrupt(self, session_id: str) -> None:
         """发送 Ctrl-C 中断当前运行的命令（shell 自身仍可继续使用）。"""
-        subprocess.run(["tmux", "send-keys", "-t", session_id, "C-c"],
+        _sub_run(["tmux", "send-keys", "-t", session_id, "C-c"],
                        capture_output=True)
 
     def get_output(self, session_id: str, history_lines: int = 500) -> str:
@@ -201,7 +211,7 @@ class TmuxSession:
         Returns:
             窗格输出文本（含 ANSI 转义码）
         """
-        result = subprocess.run(
+        result = _sub_run(
             ["tmux", "capture-pane", "-t", session_id, "-p", "-e",
              "-S", str(-history_lines)],
             capture_output=True,
@@ -212,7 +222,7 @@ class TmuxSession:
 
     def kill_session(self, session_id: str) -> None:
         """销毁 tmux 会话，释放资源。"""
-        subprocess.run(
+        _sub_run(
             ["tmux", "kill-session", "-t", session_id],
             capture_output=True,
         )
@@ -220,7 +230,7 @@ class TmuxSession:
 
     def session_exists(self, session_id: str) -> bool:
         """检查指定 tmux 会话是否存在。"""
-        r = subprocess.run(
+        r = _sub_run(
             ["tmux", "has-session", "-t", session_id],
             capture_output=True,
         )
@@ -228,7 +238,7 @@ class TmuxSession:
 
     def list_sessions(self) -> list:
         """列出所有由 DeepAgent 创建的 tmux 会话。"""
-        result = subprocess.run(
+        result = _sub_run(
             ["tmux", "list-sessions", "-F", "#{session_name}"],
             capture_output=True,
             text=True,
@@ -288,7 +298,7 @@ class PowerShellSession:
             text=True,
             encoding="utf-8",
             errors="replace",
-            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+            creationflags=(subprocess.CREATE_NEW_PROCESS_GROUP | _NO_WINDOW),
         )
         reader = _PSReader(proc)
         reader.start()
@@ -335,7 +345,7 @@ class PowerShellSession:
         proc = entry["proc"]
         try:
             if _IS_WINDOWS:
-                subprocess.run(
+                _sub_run(
                     ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
                     capture_output=True, timeout=10,
                 )

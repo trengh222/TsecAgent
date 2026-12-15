@@ -150,6 +150,11 @@ def test_confirm_tool_exposes_explicit_params():
         params = set(inspect.signature(tool).parameters)
         assert {"url", "session", "method"} <= params, f"{kind} 缺显式参数: {params}"
         assert "kw" not in params, f"{kind} 用了 **kw，MetaExecutor 会把参数全丢掉"
+    # gadget 升级：payload/marker 必须出现在签名里，否则被过滤后只能生成随机构造，
+    # 候选 payload 里的标记永远匹配不上（2026-12-13 24310 实测）。
+    deser = _confirm_tool(client=None, kind="deser")
+    dp = set(inspect.signature(deser).parameters)
+    assert {"payload", "marker", "write_url", "write_param", "login_url"} <= dp, dp
 
 
 # ── 前置条件（preflight）：打不动/没权限时不要发变体矩阵 ──────────────────────
@@ -187,7 +192,7 @@ def test_preflight_blocks_when_session_unverified(monkeypatch):
     out = confirm.confirm_file_read(cli, "http://t/admin.php?m=ui&f=downloadtheme", "theme", "/flag",
                                     session="auth")
     assert out["precondition"] == confirm.PRECONDITION_SESSION
-    assert len(cli.calls) <= 6  # 1 基线 + 至多 5 个回访候选，不发变体
+    assert len(cli.calls) <= 20  # 1 基线 + 通用后台首页候选（不写死数量），不发变体
 
 
 def test_public_page_with_login_form_is_not_blocked_without_session():

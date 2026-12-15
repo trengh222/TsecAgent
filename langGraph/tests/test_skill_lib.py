@@ -162,7 +162,8 @@ def test_skill_tool_names_are_known():
     known = {
         "http_request", "http_fuzz", "http_surface", "probe_param", "verify_session",
         "enumerate_actions", "caido_replay", "flow_query", "response_diff", "cred_spray",
-        "framework_probe", "webshell_exec", "filter_profile", "known_chain",
+        "framework_probe", "webshell_exec", "filter_profile",
+        "gadget_scan", "confirm_deser",
         "knowledge_search", "execute_python", "execute_shell", "browser_navigate",
         "confirm_file_read", "confirm_sqli", "confirm_idor", "confirm_upload",
         "skill_get",

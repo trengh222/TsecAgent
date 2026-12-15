@@ -175,7 +175,7 @@ async def _no_brief(a, k, captured, plan):
 
 
 def test_round0_injects_recon_tools(monkeypatch):
-    """第 1 轮在模型任务前确定性插入 http_surface / known_chain。"""
+    """第 1 轮在模型任务前确定性插入 http_surface。"""
     captured: list = []
     ex = _planner(monkeypatch, captured)
     st = DeepAgentState(current_goal="http://target.example:8080/", messages=[])
@@ -190,7 +190,6 @@ def test_round0_injects_recon_tools(monkeypatch):
     tools = [str(t.get("tool")) for t in st.current_tasks]
     # 首轮先确定性测绘，再身份获取兜底，最后才是模型自己的任务
     assert "http_surface" in tools
-    assert "known_chain" in tools
     assert "http_request" in tools
     # PLAN 的 hypothesis.prereq=admin → 必须带一条补前提的登录任务
     assert any("补前提" in str(t.get("description") or "") for t in st.current_tasks)
