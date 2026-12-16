@@ -204,10 +204,14 @@ def match_skills(text: Any, max_n: int = 2) -> List[str]:
 
 
 def catalog(max_chars: int = 1600) -> str:
-    """给 root 看的技能目录（名称 + 描述）。"""
+    """给 root 看的技能目录（名称 + 描述），按整行截断。"""
     lines: List[str] = []
+    used = 0
     for name in names():
         skill = load_all()[name]
-        lines.append(f"- {name}: {skill['description']}")
-    text = "\n".join(lines)
-    return text[:max_chars]
+        line = f"- {name}: {skill['description']}"
+        if lines and used + len(line) + 1 > max_chars:
+            break
+        lines.append(line)
+        used += len(line) + 1
+    return "\n".join(lines)

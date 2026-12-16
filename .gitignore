@@ -37,6 +37,7 @@ langGraph/_run_target_test.py
 
 # 本地跑测产物、临时脚本与备份（2026-12-07 加）
 langGraph/_flow*/
+langGraph/_experiments/
 langGraph/_labs/
 langGraph/_recover/
 langGraph/_shots/
@@ -56,4 +57,30 @@ _*.json
 # 跑测数据/服务日志
 langGraph/live*.jsonl
 langGraph/_server_*.err
+
+# 本地临时脚本、抓取产物与解压目录（不入库）
+_prev_session.jsonl
+_sess_*.js
+_tail_view.txt
+_*.err
+langGraph/_*.ps1
+langGraph/_*.txt
+langGraph/_*.err
+langGraph/_*.zip
+langGraph/_*.bin
+langGraph/_*.php
+langGraph/eval_*.log
+langGraph/eval_*.err
+langGraph/_pytest_*.log
+langGraph/pytest_probe.err
+langGraph/src/
+langGraph/tmp/
+langGraph/tools/tmp/
+langGraph/www.zip
+langGraph/www_extract/
+langGraph/www_src/
+www.zip
+www.zip_x/
+www_ext/
+
 

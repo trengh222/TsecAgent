@@ -261,3 +261,17 @@ spec 照旧 start/finish；动态代理结果同样回写 `agent_sessions`。
 - `_origin` 任务来源标记：`planner` 中 LLM 任务标 `llm`，其余非 `llm` 任务在 intent gate 前统一标 `system`（含 round0 测绘、弱口令、参数猎取、链推进、强制确认/执行）；`executor._root_exec_blocked(tool, task=None)` 只放行 `_origin=="system"` 的确定性任务，root 的 LLM 自主发包仍按 `_ROOT_ORCH_ALLOW` 拦截。
 - 新增测试 2 例；全量 **1288 passed in 35.45s**。
 - 编排模式评测 `--only chanzhi-28935 --tag orchfix-1216`：**PASS**（203.7s / 2 轮 / q=1 / goal_achieved / artifact=Y / cost=0.4355）。日志 `cred_probe_injected` → `cred_spray_found` → `auth_surface_forced` → `param_hunt_injected` → `goal_achieved`；LLM 的 `cred_spray`/`http_request` 仍被 `root_exec_blocked` 拦下。结果：`eval/results/20261216-184134-orchfix-1216.json|.md`。
+
+**第五轮收尾：技能库 21 个 + 工程整理（2026-12-16）**：
+- 新增 5 个技能：`password-reset`、`host-header-injection`、`prototype-pollution`、`cache-deception`、`cloud-metadata`；技能库 16→21。
+- `skill_registry.catalog()` 改按整行截断；planner 技能目录上限 900→1600 字符，避免 `path-traversal` 被截断；`test_agent_dynamics.py` 29 passed。
+- 四份真实链路验证脚本重跑全部 PASS（JWT/RCE/动态代理规划/动态派发）。
+- `.gitignore` 补充本地临时/解压产物忽略；分支 `feat/subagent-dynamics-2026-12-15` 提交 `efbd3a1`。
+- 稳定性评测结果：chanzhi repeat5 **5/5 PASS**（170.9/136.7/112.1/107.3/123.9s，均 2 轮 goal_achieved+artifact）；frameworks-28940 **PASS**（92.1s / 2 轮 / framework_probe_done=Y）；pickle-28950 回归失败后修复并通过（见下）。
+
+**第六轮收尾：Python pickle 回归修复（2026-12-16）**：
+- 根因：`PythonExecutor.validate_security` 拦截 `import pickle`/`os.system`，LLM 构造 pickle 载荷被安全校验拒绝；`confirm_deser` 仅支持 PHP 序列化载荷；旧 PASS 依赖 `/api/items` 预置 flag 行，属脏靶场状态。
+- 修复：`PythonExecutor.py` 增加 `deser_payload(expr)` 沙箱助手（只生成 `__reduce__=(eval,(expr,))` 的 base64 pickle 字节，不本地反序列化、不放开 `import pickle`/`os.system`），注入 `_create_safe_globals`；planner execute_python 工具描述与 prompt rule 7c 说明用法。
+- 测试：`tests/test_autonomy_fixes.py::test_python_sandbox_deser_payload_helper`；全量 **1289 passed in 37.62s**。
+- 验证：重启 pickle 靶场 + 服务（fp `4a2f3fa2df082155`），`--only pickle-28950 --tag picklefix-1216` **PASS**（161.0s / 3 轮 / q=2 / goal_achieved / artifact=Y / cost=0.2493，session `ev-pickle-28950-30202`，结果 `eval/results/20261216-190951-picklefix-1216.json|.md`）；planner 使用 `deser_payload("open('flag.txt').read()")` 投递，`/api/items` 读回 `NSSCTF{pickle-50d27ce0}`。
+- 最终代码复验：chanzhi-28935 repeat2 **2/2 PASS**（224.6s、131.2s，均 2 轮 goal_achieved+artifact，结果 `eval/results/20261216-191821-final-1216.json|.md`）；frameworks-28940 **PASS**（172.8s/4 轮/q4/framework_probe_done=Y，结果 `eval/results/20261216-192304-final-1216.json|.md`）；picklefix-1216 **PASS**。

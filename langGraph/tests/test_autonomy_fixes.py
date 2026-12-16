@@ -34,6 +34,22 @@ def test_python_sandbox_still_blocks_system():
     assert r["safe"] is False
 
 
+def test_python_sandbox_deser_payload_helper():
+    import base64
+    import pickle
+
+    from deepagent.mcp.executors.PythonExecutor import deser_payload
+
+    ex = PythonExecutor(config={})
+    r = ex.validate_security("s=deser_payload('1+1')\nprint(s)")
+    assert r["safe"] is True, r
+    assert ex.validate_security("import pickle")["safe"] is False
+    assert callable(ex._create_safe_globals().get("deser_payload"))
+
+    blob = base64.b64decode(deser_payload("1+1"))
+    assert pickle.loads(blob) == 2
+
+
 def test_fact_gate_skips_source_question_after_zip():
     planner = _P(facts=[_F({"url": "http://t/www.zip"})])
     ch = {"blocked_at": "源码获取", "next": "下载解压 www.zip 审计控制器"}

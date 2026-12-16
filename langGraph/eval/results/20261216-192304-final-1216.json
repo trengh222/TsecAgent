@@ -1,0 +1,118 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "final-1216",
+    "repeat": 1,
+    "currency": "CNY",
+    "pricing": {
+      "currency": "CNY",
+      "input_per_million": 2.0,
+      "output_per_million": 8.0,
+      "cache_per_million": 0.5
+    },
+    "started": "2026-12-16T19:23:04"
+  },
+  "runs": [
+    {
+      "target": "frameworks-28940",
+      "session": "ev-frameworks-28940-11447",
+      "ok": true,
+      "skipped": "",
+      "detail": "framework_probe_done=Y",
+      "stop_reason": "blocked_by_user",
+      "artifact": "",
+      "report_len": 267,
+      "duration": 172.8,
+      "rounds": 4,
+      "questions": 4,
+      "question_kinds": [
+        "consent",
+        "generic",
+        "param",
+        "scope"
+      ],
+      "answers_sent": 4,
+      "dones": 1,
+      "tools": [
+        "confirm_file_read",
+        "http_request",
+        "http_surface",
+        "probe_param",
+        "response_diff"
+      ],
+      "tool_calls": 330,
+      "tokens": {
+        "in": 70914,
+        "out": 24976,
+        "cache": 33920
+      },
+      "cost": 0.3586,
+      "usage_by_role": {
+        "planner": {
+          "calls": 4,
+          "in": 58037,
+          "out": 13935,
+          "cache": 29312,
+          "chars": 121678
+        },
+        "reflector": {
+          "calls": 4,
+          "in": 11136,
+          "out": 9930,
+          "cache": 4608,
+          "chars": 26488
+        },
+        "ste": {
+          "calls": 4,
+          "in": 1636,
+          "out": 1110,
+          "cache": 0,
+          "chars": 4007
+        },
+        "directions": {
+          "calls": 1,
+          "in": 105,
+          "out": 1,
+          "cache": 0,
+          "chars": 182
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "rounds_converge_suppressed": 1,
+        "duplicate_task_skipped": 8
+      },
+      "interrupted": "",
+      "health_pre": {
+        "status": 200,
+        "reason": "ok"
+      },
+      "health_post": {
+        "status": 200,
+        "dirty": false,
+        "reason": "ok"
+      }
+    }
+  ],
+  "summary": {
+    "frameworks-28940": {
+      "runs": 1,
+      "pass": 1,
+      "blocked": 0,
+      "pass_rate": 1.0,
+      "pass_rate_effective": 1.0,
+      "median_duration": 172.8,
+      "median_rounds": 4.0,
+      "median_tool_calls": 330.0,
+      "median_cost": 0.3586,
+      "median_tokens_in": 70914.0,
+      "median_tokens_out": 24976.0,
+      "median_cache_hit": 33920.0,
+      "avg_questions": 4.0,
+      "stops": [
+        "blocked_by_user"
+      ],
+      "blocked_reasons": []
+    }
+  }
+}

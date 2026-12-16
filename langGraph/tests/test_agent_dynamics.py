@@ -499,13 +499,20 @@ def test_skill_registry_keywords_and_match():
     assert s.match_skills("扫描发现 /static 目录，尝试路径穿越读取文件")[0] == "path-traversal"
     assert s.match_skills("普通的登录页") == []
     for name in ("jwt", "nosql-injection", "file-inclusion", "mass-assignment",
-                 "open-redirect", "ldap-injection", "xslt-injection", "crlf-injection"):
+                 "open-redirect", "ldap-injection", "xslt-injection", "crlf-injection",
+                 "password-reset", "host-header-injection", "prototype-pollution",
+                 "cache-deception", "cloud-metadata"):
         assert s.get(name), name
         assert s.get(name)["tools"]
-    assert len(s.names()) >= 16
+    assert len(s.names()) >= 21
     assert "jwt" in s.match_skills("登录返回 JWT token，疑似 alg=none 可伪造")
     assert "nosql-injection" in s.match_skills("接口使用 MongoDB 查询，尝试 $ne 绕过")
     assert "file-inclusion" in s.match_skills("模板参数疑似本地文件包含 LFI")
+    assert "prototype-pollution" in s.match_skills("JSON 合并参数疑似 __proto__ 原型污染")
+    assert "cloud-metadata" in s.match_skills("SSRF 探测 169.254.169.254 云元数据 IMDS")
+    assert "host-header-injection" in s.match_skills("X-Forwarded-Host 导致重置链接投毒")
+    assert "cache-deception" in s.match_skills("cache deception 缓存键绕过")
+    assert "password-reset" in s.match_skills("忘记密码 验证码 OTP 找回密码")
 
 
 def test_orchestrator_prompt_forces_dynamic_skill_when_keywords_hit(monkeypatch):

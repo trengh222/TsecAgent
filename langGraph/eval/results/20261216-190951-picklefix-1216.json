@@ -1,0 +1,123 @@
+{
+  "meta": {
+    "base_url": "http://127.0.0.1:8012",
+    "tag": "picklefix-1216",
+    "repeat": 1,
+    "currency": "CNY",
+    "pricing": {
+      "currency": "CNY",
+      "input_per_million": 2.0,
+      "output_per_million": 8.0,
+      "cache_per_million": 0.5
+    },
+    "started": "2026-12-16T19:09:51"
+  },
+  "runs": [
+    {
+      "target": "pickle-28950",
+      "session": "ev-pickle-28950-30202",
+      "ok": true,
+      "skipped": "",
+      "detail": "artifact=Y",
+      "stop_reason": "goal_achieved",
+      "artifact": "NSSCTF{pickle-50d27ce0}",
+      "report_len": 6467,
+      "duration": 161.0,
+      "rounds": 3,
+      "questions": 2,
+      "question_kinds": [
+        "generic",
+        "param"
+      ],
+      "answers_sent": 2,
+      "dones": 1,
+      "tools": [
+        "execute_python",
+        "http_fuzz",
+        "http_request",
+        "http_surface",
+        "knowledge_search",
+        "probe_param"
+      ],
+      "tool_calls": 241,
+      "tokens": {
+        "in": 57901,
+        "out": 15402,
+        "cache": 20480
+      },
+      "cost": 0.2493,
+      "usage_by_role": {
+        "planner": {
+          "calls": 3,
+          "in": 41408,
+          "out": 8127,
+          "cache": 13568,
+          "chars": 87000
+        },
+        "reflector": {
+          "calls": 3,
+          "in": 7965,
+          "out": 5761,
+          "cache": 3456,
+          "chars": 18700
+        },
+        "ste": {
+          "calls": 3,
+          "in": 1207,
+          "out": 739,
+          "cache": 0,
+          "chars": 2882
+        },
+        "refuter": {
+          "calls": 2,
+          "in": 7210,
+          "out": 774,
+          "cache": 3456,
+          "chars": 18980
+        },
+        "directions": {
+          "calls": 1,
+          "in": 111,
+          "out": 1,
+          "cache": 0,
+          "chars": 193
+        }
+      },
+      "events": {
+        "framework_probe_done": 1,
+        "duplicate_task_skipped": 1
+      },
+      "interrupted": "",
+      "health_pre": {
+        "status": 200,
+        "reason": "ok"
+      },
+      "health_post": {
+        "status": 200,
+        "dirty": false,
+        "reason": "ok"
+      }
+    }
+  ],
+  "summary": {
+    "pickle-28950": {
+      "runs": 1,
+      "pass": 1,
+      "blocked": 0,
+      "pass_rate": 1.0,
+      "pass_rate_effective": 1.0,
+      "median_duration": 161.0,
+      "median_rounds": 3.0,
+      "median_tool_calls": 241.0,
+      "median_cost": 0.2493,
+      "median_tokens_in": 57901.0,
+      "median_tokens_out": 15402.0,
+      "median_cache_hit": 20480.0,
+      "avg_questions": 2.0,
+      "stops": [
+        "goal_achieved"
+      ],
+      "blocked_reasons": []
+    }
+  }
+}
