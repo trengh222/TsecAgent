@@ -92,6 +92,22 @@ def test_root_exec_blocked_gate_follows_env(monkeypatch):
     assert ex._root_exec_blocked("wait_agents") is False
     assert ex._root_exec_blocked("finish_scan") is False
 
+
+def test_root_exec_blocked_allows_system_tasks_only(monkeypatch):
+    from deepagent.nodes import executor as ex
+
+    monkeypatch.setenv("AGENT_ROOT_ORCHESTRATOR", "1")
+    # LLM 自主规划仍被拦
+    assert ex._root_exec_blocked("cred_spray", {"tool": "cred_spray", "_origin": "llm"}) is True
+    assert ex._root_exec_blocked("http_surface", {"tool": "http_surface"}) is True
+    # 服务端确定性注入放行
+    assert ex._root_exec_blocked(
+        "cred_spray", {"tool": "cred_spray", "_origin": "system"}) is False
+    assert ex._root_exec_blocked(
+        "http_surface", {"tool": "http_surface", "_origin": "system"}) is False
+    assert ex._root_exec_blocked(
+        "spawn_agent", {"tool": "spawn_agent", "_origin": "llm"}) is False
+
 def test_root_orchestration_tools_are_registered():
     import inspect
     from deepagent import chat_server, run_agent

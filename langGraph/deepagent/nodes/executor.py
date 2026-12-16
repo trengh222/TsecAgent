@@ -643,9 +643,15 @@ _ROOT_ORCH_ALLOW = frozenset({
 })
 
 
-def _root_exec_blocked(tool: str) -> bool:
-    """纯编排模式（AGENT_ROOT_ORCHESTRATOR=1）：root 只调度，不亲自向目标发包。"""
+def _root_exec_blocked(tool: str, task: Any = None) -> bool:
+    """纯编排模式（AGENT_ROOT_ORCHESTRATOR=1）：root 只调度，不亲自向目标发包。
+
+    只拦 LLM 规划出的 root 任务；服务端确定性注入（测绘/弱口令/参数猎取/链推进）
+    带 ``_origin="system"``，属于引擎基础设施，不属于 root 的自主发包，放行。
+    """
     if not _root_orchestrator_enabled():
+        return False
+    if isinstance(task, dict) and str(task.get("_origin") or "") == "system":
         return False
     return str(tool or "").strip() not in _ROOT_ORCH_ALLOW
 
@@ -855,6 +861,7 @@ class ExecutorMixin:
                     tried=self._hunt_tried,
                     accepted=getattr(self, "_hunt_accepted", None) or set(),
                 )
+                _hunt = [{**t, "_origin": "system"} for t in (_hunt or []) if isinstance(t, dict)]
                 if _hunt:
                     state.current_tasks = _hunt + list(state.current_tasks)
                     logger.info(
@@ -894,6 +901,7 @@ class ExecutorMixin:
                             "description": (
                                 f"认证态补测绘：用已登录 session={_auth_sess} 抓取登录后入口与表单"
                             ),
+                            "_origin": "system",
                         }
                     ] + list(state.current_tasks)
                     self._forced_surface_done = True
@@ -1011,7 +1019,7 @@ class ExecutorMixin:
                             error=str(_out.get("error") or "")[:80])
                 continue
             # 纯编排模式：root 自己发的探测/确认/执行类任务一律拦下，只留调度工具。
-            if _root_exec_blocked(str(task.get("tool") or "")):
+            if _root_exec_blocked(str(task.get("tool") or ""), task):
                 results.append({
                     "task": task,
                     "success": False,

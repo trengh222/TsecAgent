@@ -554,3 +554,49 @@ def test_orchestrator_prompt_forces_dynamic_skill_when_keywords_hit(monkeypatch)
     asyncio.run(ex._planner_node(st2))
     assert "本轮强制：动态技能代理" not in captured[-1]
 
+
+def test_planner_marks_llm_and_system_task_origin(monkeypatch):
+    import json
+    from deepagent.context import DeepAgentState
+    from deepagent.graph import DeepAgentGraph
+
+    monkeypatch.setenv("AGENT_ROOT_ORCHESTRATOR", "1")
+    ex = object.__new__(DeepAgentGraph)
+    ex.llm = None
+    ex.knowledge_router = None
+    ex.max_iterations = 4
+    ex._kb_cache = {}
+    ex._skill_cache = {}
+    ex._skill_raw_cache = {}
+    ex._skill_block_cache = {}
+    ex._skill_cache2 = {}
+    ex._last_skill_blocks = []
+    ex.steering = []
+    ex._steering_consumed = 0
+    ex.tools = {}
+    monkeypatch.setattr(ex, "_build_planner_summary", lambda *a, **k: "summary")
+    monkeypatch.setattr(ex, "_fetch_knowledge_payloads", lambda *a, **k: "")
+    monkeypatch.setattr(ex, "_fetch_ctf_payloads", lambda *a, **k: "")
+    monkeypatch.setattr(ex, "_fetch_surface_hint", lambda *a, **k: "")
+    monkeypatch.setattr(ex, "_skill_bootstrap_hint", lambda *a, **k: "")
+    monkeypatch.setattr(ex, "_fetch_skill_payloads", lambda *a, **k: "")
+
+    async def _fake(*a, **k):
+        return json.dumps({
+            "plan_mode": "init", "total_rounds": 3,
+            "tasks": [{"tool": "http_request",
+                       "arguments": {"url": "http://127.0.0.1:28935/", "method": "GET"},
+                       "description": "root 自主请求"}],
+            "reasoning": "init",
+        })
+
+    monkeypatch.setattr("deepagent.graph_support._llm_invoke_with_retry", _fake)
+    st = DeepAgentState(current_goal="http://127.0.0.1:28935/ 渗透测试", messages=[])
+    st.execution_round = 0
+    asyncio.run(ex._planner_node(st))
+    tasks = st.current_tasks
+    sys_tasks = [t for t in tasks if t.get("tool") == "http_surface" and t.get("_origin") == "system"]
+    llm_tasks = [t for t in tasks if t.get("tool") == "http_request" and t.get("_origin") == "llm"]
+    assert sys_tasks, f"缺少系统测绘任务: {tasks}"
+    assert llm_tasks, f"缺少 LLM 来源标记: {tasks}"
+

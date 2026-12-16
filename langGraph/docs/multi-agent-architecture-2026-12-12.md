@@ -709,3 +709,13 @@ root 反复空跑。实测 CMS 靶场 5 轮里有 4 轮被同样的 `confirm_sql
 - 评测验证（本地 `_local_chanzhi.py` 28935）：`--tag surfacemerge-1215 --repeat 2` **2/2 PASS**（145.5s/3 轮、95.1s/2 轮，均 goal_achieved + artifact）；`--tag surfacemerge3-1215 --repeat 3` **3/3 PASS**（115.1s、137.2s、88.8s，均 2 轮 goal_achieved + artifact，成本 0.29–0.41 CNY）。结果：`eval/results/20261215-184523-surfacemerge-1215.json|.md`、`eval/results/20261215-185110-surfacemerge3-1215.json|.md`。
 - 全量测试：`python -X utf8 -m pytest tests -q` → **1286 passed in 38.18s**。
 - 编排模式对照（`AGENT_ROOT_ORCHESTRATOR=1`，`--tag orch-1215 --repeat 1`）：**0/1 FAIL**（417.1s / 6 轮 / rounds_exhausted，cost=0.9292，report_only）。日志显示 root 确实主动派发了动态技能代理（path-traversal/file-inclusion/business-logic/crlf-injection/auth，`skill_agent_plan` 多次），但大量预算耗在技能代理上，`cred_spray_found`/`login_session` 未发生，surface 仅 6→9 条、`param_hunt_no_tasks candidates=0`、confirmed=0。默认模式 5/5 PASS；编排模式长尾技能派发可用但认证链路（cred_spray→登录→后台动作）需要后续优化。结果：`eval/results/20261215-185922-orch-1215.json|.md`。
+
+### 10.9 编排模式确定性任务放行（2026-12-16 追加）
+- 问题：`executor._root_exec_blocked(tool)` 只按工具名判断，把引擎注入的 `http_surface`（round0 测绘）、`cred_spray`（登录面弱口令）、`param_hunt`（参数猎取）与链推进等确定性任务也当成 root 自主发包拦掉，编排模式因此缺失认证链路与参数发现。
+- 修复：任务来源标记 `_origin`（`llm` / `system`）
+  - `executor._root_exec_blocked(tool, task=None)`：`task.get("_origin")=="system"` 放行；其他仍按 `_ROOT_ORCH_ALLOW` 白名单拦截；调用点传入完整 task。
+  - 确定性注入任务（executor 的 `param_hunt_injected`、`auth_surface_forced`）标记 `"_origin": "system"`。
+  - `planner._planner_node` 在解析 LLM 计划后把所有任务标 `"_origin": "llm"`；intent gate 之前把其余非 `llm` 任务统一标 `"_origin": "system"`（round0 测绘、弱口令、`_force_confirm_tasks`/`_sink_tasks`/`_force_unauth_tasks`、deterministic_tasks 等）；`_planner_retry` 的 LLM 重试任务同样标 `llm`。
+  - `intent.gate_tasks` 的 `compile_task` 为 `dict(task)` 复制会保留 `_origin`。
+- 测试：`tests/test_orchestrator_tools.py::test_root_exec_blocked_allows_system_tasks_only`；`tests/test_agent_dynamics.py::test_planner_marks_llm_and_system_task_origin`（fake LLM 返回 http_request；断言系统测绘任务与 LLM 任务来源标记正确）。全量 `python -X utf8 -m pytest tests -q` → **1288 passed in 35.45s**。
+- 编排模式评测验证（`AGENT_ROOT_ORCHESTRATOR=1 AGENT_DYNAMIC=1`，本地 `_local_chanzhi.py` 28935，`--only chanzhi-28935 --tag orchfix-1216`）：**PASS**（203.7s / 2 轮 / q=1 / stop=goal_achieved / artifact=Y / cost=0.4355 CNY）。日志确认 `cred_probe_injected`（18:39:14）→ 系统 `cred_spray_found`（18:39:43，admin）→ `auth_surface_forced`（18:40:12）→ `param_hunt_injected`（18:40:55，count=6）→ `summarizer_start ... goal_achieved`（18:41:20）；root 自主 `cred_spray`/`http_request` 仍被 `root_exec_blocked` 拦住，说明白名单没有放水给 LLM 任务。结果：`eval/results/20261216-184134-orchfix-1216.json|.md`。

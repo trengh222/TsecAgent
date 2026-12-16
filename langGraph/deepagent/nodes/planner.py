@@ -1776,6 +1776,10 @@ class PlannerMixin:
             plan = _extract_json(content)
             if plan and plan.get("tasks"):
                 state.current_tasks = [t for t in (plan.get("tasks") or []) if isinstance(t, dict)]
+                # 标记任务来源：LLM 自主规划 vs 引擎确定性注入。编排模式据此
+                # 只拦 root 的自主发包，系统注入（测绘/弱口令/参数猎取/链推进）照常执行。
+                for _t in state.current_tasks:
+                    _t["_origin"] = "llm"
                 state.current_tasks = _force_confirm_tasks(state, state.current_tasks)
                 state.current_tasks = _sink_tasks(state, state.current_tasks)
                 state.current_tasks = _force_unauth_tasks(state, state.current_tasks)
@@ -2477,6 +2481,14 @@ class PlannerMixin:
             logger.error("planner_failed", error=str(e))
             state.current_tasks = await self._planner_retry(state)
 
+        # ── 标记非 LLM 任务为系统注入（门之前的最后一道来源归档）──────────
+        try:
+            for _t in (state.current_tasks or []):
+                if isinstance(_t, dict) and str(_t.get("_origin") or "") != "llm":
+                    _t["_origin"] = "system"
+        except Exception as _emo:  # noqa: BLE001
+            logger.warning("task_origin_mark_failed", error=str(_emo)[:120])
+
         # ── 计划期证据门：确证任务必须带目标/参数，其余任务必须带成功判据 ──
         try:
             from .. import intent as _intent_mod
@@ -2762,7 +2774,12 @@ class PlannerMixin:
             plan = _extract_json(content)
             if plan and plan.get("tasks"):
                 logger.info("planner_retry_llm_success", tasks=len(plan["tasks"]))
-                return plan["tasks"]
+                _rows = []
+                for _t in (plan.get("tasks") or []):
+                    if isinstance(_t, dict):
+                        _t["_origin"] = "llm"
+                        _rows.append(_t)
+                return _rows
         except Exception as e:
             logger.error("planner_retry_llm_failed", error=str(e))
 

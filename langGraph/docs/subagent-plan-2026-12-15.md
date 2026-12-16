@@ -256,3 +256,8 @@ spec 照旧 start/finish；动态代理结果同样回写 `agent_sessions`。
 - executor 返回前用 `_merge_results_into_surface` 即时把本轮 admin 动作页并入 `planner.surface`，避免 pause/rounds_exhausted 后动作链接丢失。
 - 新增 8 个回归测试；全量 **1286 passed in 38.18s**。chanzhi 评测 `surfacemerge-1215` 2/2 PASS、`surfacemerge3-1215` 3/3 PASS（均 goal_achieved 且拿到 artifact，2–3 轮），修复偶发失败。
 - 编排模式对照（单次 `orch-1215`）：0/1 FAIL（417.1s/6 轮，root 主动派 path-traversal/file-inclusion/business-logic/crlf-injection/auth 等动态代理，但未触发 cred_spray/login_session，surface 6→9、param_hunt candidates=0、0 confirmed）；对照默认模式 5/5 PASS，后续优化编排模式的认证链路与预算分配。
+
+**第四轮收尾：编排模式确定性任务放行（2026-12-16）**：
+- `_origin` 任务来源标记：`planner` 中 LLM 任务标 `llm`，其余非 `llm` 任务在 intent gate 前统一标 `system`（含 round0 测绘、弱口令、参数猎取、链推进、强制确认/执行）；`executor._root_exec_blocked(tool, task=None)` 只放行 `_origin=="system"` 的确定性任务，root 的 LLM 自主发包仍按 `_ROOT_ORCH_ALLOW` 拦截。
+- 新增测试 2 例；全量 **1288 passed in 35.45s**。
+- 编排模式评测 `--only chanzhi-28935 --tag orchfix-1216`：**PASS**（203.7s / 2 轮 / q=1 / goal_achieved / artifact=Y / cost=0.4355）。日志 `cred_probe_injected` → `cred_spray_found` → `auth_surface_forced` → `param_hunt_injected` → `goal_achieved`；LLM 的 `cred_spray`/`http_request` 仍被 `root_exec_blocked` 拦下。结果：`eval/results/20261216-184134-orchfix-1216.json|.md`。
