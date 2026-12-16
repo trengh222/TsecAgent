@@ -14,11 +14,11 @@ from .base import planner_of, state_get
 
 TOOLS = ("spawn_agent", "wait_agents", "finish_scan", "list_subagent_skills")
 
-# 调度预算：每轮最多 2 个、整场最多 6 个、同一代理最多 2 次；同 (代理, 目标)
+# 调度预算：每轮最多 2 个、整场最多 8 个、同一代理最多 3 次；同 (代理, 目标)
 # 完全重复直接丢弃。root 每轮重写一遍 goal 是常见空转，按代理计数比按文本去重有效。
 MAX_SPAWN_PER_ROUND = 2
-MAX_SPAWN_TOTAL = 6
-MAX_SPAWN_PER_AGENT = 2
+MAX_SPAWN_TOTAL = 8
+MAX_SPAWN_PER_AGENT = 3
 
 
 def _norm_goal(goal: str) -> str:
@@ -164,7 +164,8 @@ def spawn(state: Any, agent: str = "deser", goal: str = "",
     advice = ""
     if not step_list and not valid_skills:
         advice = ("该代理是确定性 planner，goal 文本只作提示、不改变它生成的任务：请用 steps 给"
-                  "具体 tool+arguments（工具须在该代理工具集内），或先派 source/recon 产出它"
+                  "具体 tool+arguments（可为该代理工具集外的普通网关工具，如 deser 的 steps 里用 "
+                  "execute_python 生成 pickle 载荷；编排工具除外），或先派 source/recon 产出它"
                   "需要的状态（如源码树），再 wait_agents 看结果；也可以传 skills 创建动态代理")
     render = f"已派发子代理 {name} [{spec['id']}]：{text[:120]}{tail}"
     if valid_skills:

@@ -275,3 +275,9 @@ spec 照旧 start/finish；动态代理结果同样回写 `agent_sessions`。
 - 测试：`tests/test_autonomy_fixes.py::test_python_sandbox_deser_payload_helper`；全量 **1289 passed in 37.62s**。
 - 验证：重启 pickle 靶场 + 服务（fp `4a2f3fa2df082155`），`--only pickle-28950 --tag picklefix-1216` **PASS**（161.0s / 3 轮 / q=2 / goal_achieved / artifact=Y / cost=0.2493，session `ev-pickle-28950-30202`，结果 `eval/results/20261216-190951-picklefix-1216.json|.md`）；planner 使用 `deser_payload("open('flag.txt').read()")` 投递，`/api/items` 读回 `NSSCTF{pickle-50d27ce0}`。
 - 最终代码复验：chanzhi-28935 repeat2 **2/2 PASS**（224.6s、131.2s，均 2 轮 goal_achieved+artifact，结果 `eval/results/20261216-191821-final-1216.json|.md`）；frameworks-28940 **PASS**（172.8s/4 轮/q4/framework_probe_done=Y，结果 `eval/results/20261216-192304-final-1216.json|.md`）；picklefix-1216 **PASS**。
+
+**第七轮收尾：编排模式显式 steps 与 pickle 复跑（2026-12-16）**：
+- `deepagent/subagents/base.py` 新增 `_explicit_tool_allowed`：显式 steps（`source="goal_spec"`）可调用网关普通工具（如 deser 用 `execute_python`），编排类工具永久排除；自主 aplan 仍只允许代理自身工具；`orchestrator_tools.py` 代理预算 2→3、整场 6→8。
+- `planner.py` 编排提示补充：禁止占位符、生成→提交→回读写进同一个 `execute_python`、提交编码必须沿用证据（JSON 200/form 400 时必须 `json={'data': p}`）、列表接口 `200 []` 即存在、flag 文件名以源码/证据为准；`chat_server.py`/`run_agent.py` 同步 spawn 描述。新增/更新测试后全量 **1291 passed in 44.67s**。
+- 编排模式评测：`orch-frameworks-1216` PASS（101.2s/2 轮/q1/framework_probe_done=Y，`eval/results/20261216-194923-orch-frameworks-1216.json|.md`）；`orch-pickle-fix-1216` FAIL（331.7s/6 轮）、`orch-pickle-fix2-1216` FAIL（391.1s/6 轮，子代理按 form 提交被 400 invalid json 拒绝）、`orch-pickle-fix3-1216` **PASS**（132.9s/2 轮/q1/goal_achieved/artifact=Y/cost=0.1812，`eval/results/20261216-201110-orch-pickle-fix3-1216.json|.md`）。
+- 说明：`pickle-28950` 旧 PASS 依赖 `/api/items` 中预置 flag 行，属脏靶场状态；本轮重置 STORE 后亦通过，确认 `deser_payload` 链路真实可用。

@@ -934,7 +934,7 @@ def _think_tool():
 def _spawn_agent_tool():
     def _spawn(agent: str = "deser", goal: str = "", steps: list = None,
                success: str = "", parent: str = "", skills: list = None) -> dict:
-        """派发一个子代理独立执行（它有自己的轮次和预算，下一轮优先跑）。agent 取 deser/auth/recon/source/deser/file/access/injection/rce/code_audit 或自定义名；goal 写清要它完成什么；steps 可选，给你已拆好的具体工具调用（[{"tool":"execute_python","arguments":{"code":"..."}}]，仅该代理工具集内的会执行）；success 写验收标准；失败重派时 parent 填旧 spec id；skills 可选（先 list_subagent_skills 看清单，最多 5 个），给了就创建 LLM 驱动的动态代理。"""
+        """派发一个子代理独立执行（它有自己的轮次和预算，下一轮优先跑）。agent 取 deser/auth/recon/source/deser/file/access/injection/rce/code_audit 或自定义名；goal 写清要它完成什么；steps 可选，给你已拆好的具体工具调用（[{"tool":"execute_python","arguments":{"code":"..."}}]，该代理工具集外的普通网关工具也会执行，未知工具和编排工具丢弃）；success 写验收标准；失败重派时 parent 填旧 spec id；skills 可选（先 list_subagent_skills 看清单，最多 5 个），给了就创建 LLM 驱动的动态代理。"""
         return {
             "ok": True,
             "spawned": True,

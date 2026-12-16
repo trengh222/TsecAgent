@@ -1325,7 +1325,7 @@ class PlannerMixin:
             "confirm_deser":        "确证存储型反序列化（参数名 url/param/write_url/write_param/payload/mode/session）：先记读取端基线，再写入序列化载荷，回读对比——读取端出现载荷标记或 unserialize 错误特征才算触发；只有 500/无差异都不算。写读两跳明确后用它，不要手写探针再肉眼比对",
             "gadget_scan":          "源码里找 POP gadget（参数名 root/limit/command/paths/language）：反序列化已 confirmed 但还没 RCE 时用；静态提取「类→魔术方法/读属性即调用→危险 sink」并直接给出可写入的 payload+marker，类名属性名都来自目标源码。language=java 时只给 readObject→sink 与依赖事实（Java 需外部构造器，不伪造 payload）；PHP 源码已扫过、没有候选就说明该源码不能升级，别重复扫",
             "code_audit_scan":      "源码审计（参数名 root/limit/paths/languages）：读本地 zip/目录里的 PHP+Python 源码，找危险 sink（命令执行/反序列化/SQLi/SSRF/SSTI/XXE/文件读写）与附近的可控输入来源，返回带 file/line/sink/vuln_class/to 的候选线索；只读本地不碰目标。拿到候选后可作为 spawn_agent 的 goal 依据，或由 code_audit 子代理自动转 handoff",
-            "spawn_agent":          "派发一个子代理独立执行（参数名 agent/goal，可选 steps/success/parent/skills）：每个 goal 生成 GoalSpec（id/状态/尝试次数可查），子代理有自己的轮次和预算，下一轮优先跑。内置代理：deser/auth/recon/source/file/access/injection/client/validator/rce/code_audit（sqli/ssti/ssrf/xxe 由 injection 派生）；agent 取新名字并必须传 skills（先 list_subagent_skills 看清单，最多 5 个）才创建 LLM 驱动的动态技能代理（如 api-reviewer、upload-hunter），由技能文档+当前状态自主规划工具调用；不传 skills 的自定义名会被直接拒绝（不会入队）。steps 是你预先拆好的具体工具调用，形如 [{\"tool\":\"execute_python\",\"arguments\":{\"code\":\"...\"}}]——确定性代理只有带 tool+arguments 的步骤会执行（工具必须在该代理工具集内，否则丢弃）；不给 steps 就由它自己按状态规划，返回里会带 advice 提醒。需要深挖某方向时用它，不要自己亲手发包；同一目标失败后带 parent=<旧 spec id> 重派（最多 2 次）",
+            "spawn_agent":          "派发一个子代理独立执行（参数名 agent/goal，可选 steps/success/parent/skills）：每个 goal 生成 GoalSpec（id/状态/尝试次数可查），子代理有自己的轮次和预算，下一轮优先跑。内置代理：deser/auth/recon/source/file/access/injection/client/validator/rce/code_audit（sqli/ssti/ssrf/xxe 由 injection 派生）；agent 取新名字并必须传 skills（先 list_subagent_skills 看清单，最多 5 个）才创建 LLM 驱动的动态技能代理（如 api-reviewer、upload-hunter），由技能文档+当前状态自主规划工具调用；不传 skills 的自定义名会被直接拒绝（不会入队）。steps 是你预先拆好的具体工具调用，形如 [{\"tool\":\"execute_python\",\"arguments\":{\"code\":\"...\"}}]——确定性代理只有带 tool+arguments 的步骤会执行（可指定该代理工具集外的普通网关工具，如 deser 用 execute_python 生成 pickle 载荷；未知工具和编排工具会丢弃）；不给 steps 就由它自己按状态规划，返回里会带 advice 提醒。需要深挖某方向时用它，不要自己亲手发包；同一目标失败后带 parent=<旧 spec id> 重派（最多 2 次）",
             "wait_agents":          "查看子代理会话与 GoalSpec（参数名 agent 可空）：返回各代理 status/rounds/steps/findings/最近一步与 hint，以及 spec 的 id/status/attempts/steps/reason/next_hint。调度前先看谁跑完、谁还要继续；stop=no_plan 表示它自己产不出计划，别原样重派——给它写 steps，或先派 source/recon 补前置产出",
             "finish_scan":          "请求收尾（参数名 summary）：把结论要点交给报告节点，并附 GoalSpec 完成/失败统计。确认没有未覆盖的高价值入口或预算耗尽时用它",
             "list_subagent_skills": "列出可派发的动态子代理技能（无参数）：返回技能名/说明/可声明工具，spawn_agent 的 skills 参数只能取这里的名字（最多 5 个）",
@@ -1365,7 +1365,20 @@ class PlannerMixin:
                 "读结果用 wait_agents（看 GoalSpec 状态），收尾用 finish_scan。"
                 "\n  调度顺序：先 wait_agents 看现状 → 只派“还缺的那一步”→ 代理 stop=no_plan "
                 "时给它补 steps（或先派 source 拿源码），不要原样重复 spawn；"
-                "同一代理最多 2 次、每轮最多 2 个。"
+                "同一代理最多 3 次、每轮最多 2 个、整场最多 8 个。"
+                "\n  steps 机械按顺序执行，上一步输出不会自动填入下一步参数：禁止在 http_request 等参数里写 "
+                "`<base64>` / `<base64 pickle payload>` 这类占位符。需要“生成载荷→提交→回读”的利用链时，"
+                "把完整逻辑放进一个 execute_python 步骤里（代码中调 deser_payload('open(\"flag.txt\").read()') "
+                "生成载荷，用 httpx.post 提交、httpx.get 回读并 print 响应），子代理执行后你再用 wait_agents 读结果。"
+                "\n  编码必须与已有证据一致：证据显示 JSON 提交 200 而 form 提交 400 invalid json 时，"
+                "步骤代码必须用 httpx.post(url, json={'data': p}) 而不是 data=；"
+                "并把 deser_payload→JSON 提交→httpx.get 回读写进同一个 execute_python 步骤，例如 "
+                "`import httpx; p=deser_payload('open(\"flag.txt\").read()'); "
+                "r=httpx.post(url, json={'data': p}); print(r.text); print(httpx.get(items_url).text)`"
+                "（url/items_url 用任务目标里的真实地址和证据中的字段名，不要写占位符；"
+                "flag 文件路径以源码或文件名证据为准，如 flag.txt 而不是 /flag）。"
+                "\n  判断入口是否存在以无参数请求的真实响应为准（列表接口 200 返回 [] 即存在，别因带参数的变体 404 就否定它）；"
+                "优先派持有证据链的代理（反序列化用 deser、源码用 source、认证用 auth），不要反复派 recon 做已做过的枚举。"
                 "\n  动态技能代理：目标是下方 [技能目录] 覆盖的长尾漏洞（CORS/GraphQL/OAuth/"
                 "路径穿越/业务逻辑/竞态/缓存投毒/HTTP 走私等），或内置代理 stop=no_plan "
                 "且你给不出 steps 时，必须用 spawn_agent(agent=<新名字>, goal=..., "

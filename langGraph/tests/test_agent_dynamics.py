@@ -489,6 +489,8 @@ def test_orchestrator_prompt_injects_skill_catalog(monkeypatch):
     assert "[技能目录]" in prompt
     assert "path-traversal" in prompt
     assert "动态技能代理" in prompt
+    assert "json={'data': p}" in prompt
+    assert "不要写占位符" in prompt
 
 
 def test_skill_registry_keywords_and_match():

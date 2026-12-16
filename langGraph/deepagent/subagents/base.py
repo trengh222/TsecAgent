@@ -106,7 +106,8 @@ class BaseAgent:
         if self.gateway is None:
             return AgentResult(status=STATUS_FAILED, agent=self.name, task_id=task.id,
                                error="gateway 未注入", elapsed_ms=0)
-        if task.tool not in self.tools:
+        explicit = str(getattr(task, "source", "") or "") == "goal_spec"
+        if task.tool not in self.tools and not (explicit and self._explicit_tool_allowed(task.tool)):
             return AgentResult(status=STATUS_FAILED, agent=self.name, task_id=task.id,
                                error=f"工具 {task.tool} 不在 {self.name} 的工具集",
                                elapsed_ms=int((time.time() - start) * 1000))
@@ -130,11 +131,33 @@ class BaseAgent:
         """一步执行完后的即时回写（默认不做；子类可把结果并入 planner 供下一步用）。"""
         return None
 
-    def _explicit_steps(self, state: Any, *, limit: int = 3) -> List[TaskSpec]:
-        """取 root 在 GoalSpec.steps 里指定的显式步骤（工具不在本代理工具集则丢弃）。
+    def _explicit_tool_allowed(self, tool: str) -> bool:
+        """显式步骤可用工具：本代理工具集，或当前网关实际提供的普通工具。
 
-        root 是链路里唯一的 LLM：它可以把“下载源码→审计→确证”拆成具体工具调用；
-        子代理是确定性 planner，只看状态。两者用 ``planner.agent_steps`` 交接。
+        编排工具永远不交给子代理执行；自主规划（aplan）仍只允许 self.tools。
+        """
+        tool = str(tool or "").strip()
+        if not tool:
+            return False
+        if tool in self.tools:
+            return True
+        if tool in ("spawn_agent", "wait_agents", "finish_scan", "list_subagent_skills"):
+            return False
+        names = getattr(self.gateway, "names", None)
+        if not callable(names):
+            return False
+        try:
+            available = {str(x) for x in (names() or [])}
+        except Exception:  # noqa: BLE001
+            return False
+        return tool in available
+
+    def _explicit_steps(self, state: Any, *, limit: int = 3) -> List[TaskSpec]:
+        """取 root 在 GoalSpec.steps 里指定的显式步骤。
+
+        显式步骤可由 root 指定本代理工具集之外的网关普通工具（如让 deser 调
+        execute_python 生成载荷），未知工具与编排工具仍丢弃；自主规划仍按
+        self.tools 白名单。两者用 ``planner.agent_steps`` 交接。
         """
         pl = planner_of(state)
         store = getattr(pl, "agent_steps", None)
@@ -149,7 +172,7 @@ class BaseAgent:
             if not isinstance(item, dict):
                 continue
             tool = str(item.get("tool") or "").strip()
-            if not tool or tool not in self.tools:
+            if not tool or not self._explicit_tool_allowed(tool):
                 logger.info("agent_explicit_step_skipped", agent=self.name, tool=tool or "?")
                 continue
             args = item.get("arguments")

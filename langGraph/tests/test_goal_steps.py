@@ -42,6 +42,16 @@ class _Gateway:
         return {"ok": True, "output": {"verdict": "ok"}}
 
 
+class _NamedGateway(_Gateway):
+    def names(self):
+        return ["execute_python", "spawn_agent"]
+
+
+class _NarrowActor(BaseAgent):
+    name = "deser"
+    tools = ["confirm_deser"]
+
+
 class _Actor(BaseAgent):
     """只记录 plan 是否被调用；显式步骤应该完全替代第一轮计划。"""
 
@@ -93,6 +103,28 @@ class ExplicitStepRunTests(unittest.TestCase):
         self.assertEqual(agent.plans, 0, "有显式步骤时不应调用代理自己的 plan")
         self.assertEqual(out["steps"], 1)
         self.assertEqual(pl.agent_steps["deser"], [], "执行过的步骤要出队")
+
+    def test_explicit_step_allows_gateway_tool_outside_agent_tools(self):
+        pl = _planner(agent_steps={"deser": [
+            {"tool": "execute_python", "arguments": {"code": "print('go')"}},
+            {"tool": "spawn_agent", "arguments": {}},
+            {"tool": "not_in_tools", "arguments": {}},
+        ]})
+        gw = _NamedGateway()
+        agent = _NarrowActor(gw)
+        asyncio.run(agent.run(_state(pl), max_rounds=1, max_steps_per_round=3))
+        self.assertEqual(gw.calls, [("execute_python", {"code": "print('go')"})],
+                         "显式步骤可用网关普通工具；编排工具/未知工具仍丢弃")
+
+    def test_autonomous_task_still_limited_to_agent_tools(self):
+        pl = _planner()
+        gw = _NamedGateway()
+        agent = _NarrowActor(gw)
+        task = agent.make_task(goal="x", tool="execute_python", arguments={})
+        res = asyncio.run(agent.handle(task))
+        self.assertFalse(res.ok)
+        self.assertIn("不在", res.error)
+        self.assertEqual(gw.calls, [])
 
     def test_falls_back_to_plan_when_steps_exhausted(self):
         pl = _planner(agent_steps={"deser": [

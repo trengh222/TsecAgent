@@ -144,16 +144,20 @@ def test_spawn_respects_round_and_agent_budget():
         assert orch.spawn(st2, agent="deser", goal=f"goal-{i}")["spawned"] is True
     st2.execution_round = 3
     third = orch.spawn(st2, agent="deser", goal="goal-third")
-    assert third["spawned"] is False and third["skipped"] == "agent_budget"
+    assert third["spawned"] is True
+    st2.execution_round = 4
+    fourth = orch.spawn(st2, agent="deser", goal="goal-fourth")
+    assert fourth["spawned"] is False and fourth["skipped"] == "agent_budget"
 
 
 def test_spawn_respects_total_budget():
     st = _state()
-    for rnd in range(3):
+    names = ["recon", "auth", "file", "access", "injection", "source", "validator", "rce"]
+    for rnd in range(4):
         st.execution_round = rnd
         for i in range(2):
-            name = ["recon", "auth", "file", "access", "injection", "source"][rnd * 2 + i]
+            name = names[rnd * 2 + i]
             assert orch.spawn(st, agent=name, goal=f"g{rnd}{i}")["spawned"] is True
-    st.execution_round = 4
-    over = orch.spawn(st, agent="validator", goal="over")
+    st.execution_round = 5
+    over = orch.spawn(st, agent="deser", goal="over")
     assert over["spawned"] is False and over["skipped"] == "total_budget"

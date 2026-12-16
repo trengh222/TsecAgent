@@ -861,7 +861,7 @@ def _think_tool():
 def _spawn_agent_tool():
     def _spawn(agent: str = "deser", goal: str = "", steps: list = None,
                success: str = "", parent: str = "", skills: list = None) -> dict:
-        """派发一个子代理独立执行（有自己的轮次和预算）；goal 写清任务与验收标准；steps 可选，给出已拆好的具体工具调用（仅该代理工具集内的会执行）；失败重派时 parent 填旧 spec id；skills 可选（先 list_subagent_skills 看清单，最多 5 个），给了就创建 LLM 驱动的动态代理。"""
+        """派发一个子代理独立执行（有自己的轮次和预算）；goal 写清任务与验收标准；steps 可选，给出已拆好的具体工具调用（该代理工具集外的普通网关工具也会执行，未知工具和编排工具丢弃）；失败重派时 parent 填旧 spec id；skills 可选（先 list_subagent_skills 看清单，最多 5 个），给了就创建 LLM 驱动的动态代理。"""
         return {"ok": True, "spawned": True, "agent": (agent or "deser").strip(),
                 "goal": goal or "", "skills": skills or [],
                 "note": "已派发；用 wait_agents 查看进度"}
